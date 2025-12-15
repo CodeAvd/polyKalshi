@@ -61,14 +61,19 @@ class Config:
                 with open(self.config_path) as f:
                     self.config_data = yaml.safe_load(f) or {}
 
-    def get_fee_config(self) -> dict[Platform, dict[str, float]]:
+    def get_fee_config(self) -> dict[Platform, dict]:
         """
         Get fee configuration for platforms.
 
         Returns:
             Dict mapping platform -> fee config
+            - Polymarket: {"fee_rate": 0.0} (no fees by default)
+            - Kalshi: {} (uses formula-based fees)
+            - Mock platforms: {"maker": X, "taker": Y}
         """
         default_fees = {
+            Platform.POLYMARKET: {"fee_rate": 0.0},  # No trading fees
+            Platform.KALSHI: {},  # Formula-based fees
             Platform.MOCK_A: {"maker": 0.001, "taker": 0.002},
             Platform.MOCK_B: {"maker": 0.0015, "taker": 0.0025},
         }
@@ -76,7 +81,7 @@ class Config:
         fee_config = self.config_data.get("fees", default_fees)
 
         # Convert string keys to Platform enum
-        result: dict[Platform, dict[str, float]] = {}
+        result: dict[Platform, dict] = {}
         for platform_str, fees in fee_config.items():
             try:
                 platform = Platform(platform_str)

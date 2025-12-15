@@ -36,11 +36,11 @@ class TestEventMapping:
     """Tests for EventMapping validation."""
 
     def test_valid_mapping(self):
-        """Valid event mapping should pass."""
+        """Valid event mapping should pass with opposite outcomes."""
         mapping = EventMapping(
             event_id="event_1",
             leg_a=ContractRef(venue="mock_a", contract_id="c1", outcome="YES"),
-            leg_b=ContractRef(venue="mock_b", contract_id="c2", outcome="YES"),
+            leg_b=ContractRef(venue="mock_b", contract_id="c2", outcome="NO"),
             description="Test event",
         )
         assert mapping.event_id == "event_1"
@@ -52,7 +52,7 @@ class TestEventMapping:
             EventMapping(
                 event_id="",
                 leg_a=ContractRef(venue="mock_a", contract_id="c1", outcome="YES"),
-                leg_b=ContractRef(venue="mock_b", contract_id="c2", outcome="YES"),
+                leg_b=ContractRef(venue="mock_b", contract_id="c2", outcome="NO"),
             )
 
     def test_same_venue_legs(self):
@@ -61,16 +61,16 @@ class TestEventMapping:
             EventMapping(
                 event_id="event_1",
                 leg_a=ContractRef(venue="mock_a", contract_id="c1", outcome="YES"),
-                leg_b=ContractRef(venue="mock_a", contract_id="c2", outcome="YES"),
+                leg_b=ContractRef(venue="mock_a", contract_id="c2", outcome="NO"),
             )
 
-    def test_different_outcome_legs(self):
-        """Legs with different outcomes should raise error."""
-        with pytest.raises(ValidationError, match="Legs must have same outcome"):
+    def test_same_outcome_legs(self):
+        """Legs with same outcome should raise error (need opposite for hedge)."""
+        with pytest.raises(ValidationError, match="opposite outcomes"):
             EventMapping(
                 event_id="event_1",
                 leg_a=ContractRef(venue="mock_a", contract_id="c1", outcome="YES"),
-                leg_b=ContractRef(venue="mock_b", contract_id="c2", outcome="NO"),
+                leg_b=ContractRef(venue="mock_b", contract_id="c2", outcome="YES"),
             )
 
 
@@ -78,18 +78,18 @@ class TestMappingConfig:
     """Tests for MappingConfig validation."""
 
     def test_valid_config(self):
-        """Valid mapping config should pass."""
+        """Valid mapping config should pass with opposite outcomes."""
         config = MappingConfig(
             mappings=[
                 EventMapping(
                     event_id="event_1",
                     leg_a=ContractRef(venue="mock_a", contract_id="c1", outcome="YES"),
-                    leg_b=ContractRef(venue="mock_b", contract_id="c2", outcome="YES"),
+                    leg_b=ContractRef(venue="mock_b", contract_id="c2", outcome="NO"),
                 ),
                 EventMapping(
                     event_id="event_2",
                     leg_a=ContractRef(venue="mock_a", contract_id="c3", outcome="NO"),
-                    leg_b=ContractRef(venue="mock_b", contract_id="c4", outcome="NO"),
+                    leg_b=ContractRef(venue="mock_b", contract_id="c4", outcome="YES"),
                 ),
             ]
         )
@@ -103,12 +103,12 @@ class TestMappingConfig:
                     EventMapping(
                         event_id="event_1",
                         leg_a=ContractRef(venue="mock_a", contract_id="c1", outcome="YES"),
-                        leg_b=ContractRef(venue="mock_b", contract_id="c2", outcome="YES"),
+                        leg_b=ContractRef(venue="mock_b", contract_id="c2", outcome="NO"),
                     ),
                     EventMapping(
                         event_id="event_1",  # Duplicate!
                         leg_a=ContractRef(venue="mock_a", contract_id="c3", outcome="NO"),
-                        leg_b=ContractRef(venue="mock_b", contract_id="c4", outcome="NO"),
+                        leg_b=ContractRef(venue="mock_b", contract_id="c4", outcome="YES"),
                     ),
                 ]
             )
@@ -121,12 +121,12 @@ class TestMappingConfig:
                     EventMapping(
                         event_id="event_1",
                         leg_a=ContractRef(venue="mock_a", contract_id="c1", outcome="YES"),
-                        leg_b=ContractRef(venue="mock_b", contract_id="c2", outcome="YES"),
+                        leg_b=ContractRef(venue="mock_b", contract_id="c2", outcome="NO"),
                     ),
                     EventMapping(
                         event_id="event_2",
                         leg_a=ContractRef(venue="mock_a", contract_id="c1", outcome="NO"),  # Reused!
-                        leg_b=ContractRef(venue="mock_b", contract_id="c4", outcome="NO"),
+                        leg_b=ContractRef(venue="mock_b", contract_id="c4", outcome="YES"),
                     ),
                 ]
             )

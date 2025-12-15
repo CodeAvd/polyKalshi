@@ -1,0 +1,100 @@
+# Real Cross-Venue Mapping: Polymarket ↔ Kalshi
+#
+# IMPORTANT: This file contains template/example mappings.
+# You MUST verify that these events exist and have identical resolution criteria
+# on both platforms before using them for live trading.
+#
+# How to find matching events:
+#
+# 1. Polymarket:
+#    - Browse markets at: https://polymarket.com
+#    - Get market details via Gamma API: https://gamma-api.polymarket.com/markets
+#    - Each market has a condition_id and tokens (YES/NO token IDs)
+#    - Use token_id as the contract identifier
+#
+# 2. Kalshi:
+#    - Browse markets at: https://kalshi.com
+#    - Get market details via API: https://trading-api.kalshi.com/trade-api/v2/markets
+#    - Each market has a ticker (e.g., "INXD-24JAN01")
+#    - Use ticker as the event_id
+#
+# 3. Matching criteria:
+#    - Events must resolve to the SAME outcome
+#    - Check resolution rules carefully
+#    - Verify close/expiry times are compatible
+#    - Ensure events are liquid enough for your position size
+#
+# Schema explanation:
+# - event_id: Unique identifier for this mapping
+# - description: Human-readable description
+# - leg_a: First leg (venue, contract_id, outcome)
+# - leg_b: Second leg (venue, contract_id, outcome)
+#
+# For delta-neutral hedges:
+# - leg_a and leg_b should have OPPOSITE outcomes (YES/NO or NO/YES)
+# - This ensures you're hedged regardless of which outcome occurs
+
+version: "1.0"
+
+mappings:
+  # Example 1: S&P 500 close above threshold
+  # NOTE: This is a TEMPLATE - verify these IDs are current and correct
+  - event_id: "sp500_close_2024_example_yesP_noK"
+    description: "S&P 500 close (YES on Polymarket, NO on Kalshi)"
+    leg_a:
+      venue: "polymarket"
+      contract_id: "POLYMARKET_TOKEN_ID_HERE"  # Replace with actual YES token ID
+      outcome: "YES"
+    leg_b:
+      venue: "kalshi"
+      contract_id: "INXD-24XXX"  # Replace with actual Kalshi ticker
+      outcome: "NO"
+
+  - event_id: "sp500_close_2024_example_noP_yesK"
+    description: "S&P 500 close (NO on Polymarket, YES on Kalshi)"
+    leg_a:
+      venue: "polymarket"
+      contract_id: "POLYMARKET_TOKEN_ID_HERE"  # Replace with actual NO token ID (or same market, NO side)
+      outcome: "NO"
+    leg_b:
+      venue: "kalshi"
+      contract_id: "INXD-24XXX"  # Replace with actual Kalshi ticker
+      outcome: "YES"
+
+  # Example 2: Political event (if available on both)
+  # - event_id: "political_event_example_yesP_noK"
+  #   description: "Political outcome (YES on Polymarket, NO on Kalshi)"
+  #   leg_a:
+  #     venue: "polymarket"
+  #     contract_id: "POLYMARKET_TOKEN_ID"
+  #     outcome: "YES"
+  #   leg_b:
+  #     venue: "kalshi"
+  #     contract_id: "KALSHI_TICKER"
+  #     outcome: "NO"
+
+# Steps to populate this file with real data:
+#
+# 1. Run: arbscan venues
+#    - Check that both Polymarket and Kalshi adapters are healthy
+#
+# 2. Query markets on both platforms:
+#    - Polymarket: curl https://gamma-api.polymarket.com/markets?closed=false&limit=10
+#    - Kalshi: curl https://trading-api.kalshi.com/trade-api/v2/markets?status=open&limit=10
+#
+# 3. Find a matching event:
+#    - Look for events with identical resolution criteria
+#    - Common categories: indices (S&P 500, NASDAQ), political events, economic data
+#
+# 4. Extract identifiers:
+#    - Polymarket: Get token_id for YES/NO tokens from the tokens array
+#    - Kalshi: Get ticker from the market object
+#
+# 5. Create mapping entry:
+#    - Two entries per event (both hedge directions)
+#    - Verify outcomes are opposite (YES/NO)
+#
+# 6. Test:
+#    - Run: arbscan scan --mapping mapping.real.yaml --min-edge 0.0
+#    - Verify order books load correctly
+#    - Check that edge calculations make sense

@@ -1,11 +1,14 @@
-# Working Event Mapping for Mock Adapters
-# This maps deterministic contract IDs across mock_a and mock_b
+# Delta-Neutral Event Mappings for Mock Adapters
+# Each event has two mappings to evaluate both hedge directions:
+# - Direction A: YES on venue A + NO on venue B
+# - Direction B: NO on venue A + YES on venue B
 
 version: "1.0"
 
 mappings:
-  - event_id: "event_0"
-    description: "Test Event 0"
+  # Event 0 - Direction A (YES@mock_a + NO@mock_b)
+  - event_id: "event_0_yesA_noB"
+    description: "Test Event 0 (YES on mock_a, NO on mock_b)"
     leg_a:
       venue: "mock_a"
       contract_id: "contract_0"
@@ -13,10 +16,23 @@ mappings:
     leg_b:
       venue: "mock_b"
       contract_id: "contract_0"
+      outcome: "NO"
+
+  # Event 0 - Direction B (NO@mock_a + YES@mock_b)
+  - event_id: "event_0_noA_yesB"
+    description: "Test Event 0 (NO on mock_a, YES on mock_b)"
+    leg_a:
+      venue: "mock_a"
+      contract_id: "contract_0"
+      outcome: "NO"
+    leg_b:
+      venue: "mock_b"
+      contract_id: "contract_0"
       outcome: "YES"
 
-  - event_id: "event_1"
-    description: "Test Event 1"
+  # Event 1 - Direction A
+  - event_id: "event_1_yesA_noB"
+    description: "Test Event 1 (YES on mock_a, NO on mock_b)"
     leg_a:
       venue: "mock_a"
       contract_id: "contract_2"
@@ -24,10 +40,23 @@ mappings:
     leg_b:
       venue: "mock_b"
       contract_id: "contract_2"
+      outcome: "NO"
+
+  # Event 1 - Direction B
+  - event_id: "event_1_noA_yesB"
+    description: "Test Event 1 (NO on mock_a, YES on mock_b)"
+    leg_a:
+      venue: "mock_a"
+      contract_id: "contract_2"
+      outcome: "NO"
+    leg_b:
+      venue: "mock_b"
+      contract_id: "contract_2"
       outcome: "YES"
 
-  - event_id: "event_2"
-    description: "Test Event 2"
+  # Event 2 - Direction A
+  - event_id: "event_2_yesA_noB"
+    description: "Test Event 2 (YES on mock_a, NO on mock_b)"
     leg_a:
       venue: "mock_a"
       contract_id: "contract_4"
@@ -35,10 +64,23 @@ mappings:
     leg_b:
       venue: "mock_b"
       contract_id: "contract_4"
+      outcome: "NO"
+
+  # Event 2 - Direction B
+  - event_id: "event_2_noA_yesB"
+    description: "Test Event 2 (NO on mock_a, YES on mock_b)"
+    leg_a:
+      venue: "mock_a"
+      contract_id: "contract_4"
+      outcome: "NO"
+    leg_b:
+      venue: "mock_b"
+      contract_id: "contract_4"
       outcome: "YES"
 
-  - event_id: "event_3"
-    description: "Test Event 3"
+  # Event 3 - Direction A
+  - event_id: "event_3_yesA_noB"
+    description: "Test Event 3 (YES on mock_a, NO on mock_b)"
     leg_a:
       venue: "mock_a"
       contract_id: "contract_6"
@@ -46,14 +88,39 @@ mappings:
     leg_b:
       venue: "mock_b"
       contract_id: "contract_6"
+      outcome: "NO"
+
+  # Event 3 - Direction B
+  - event_id: "event_3_noA_yesB"
+    description: "Test Event 3 (NO on mock_a, YES on mock_b)"
+    leg_a:
+      venue: "mock_a"
+      contract_id: "contract_6"
+      outcome: "NO"
+    leg_b:
+      venue: "mock_b"
+      contract_id: "contract_6"
       outcome: "YES"
 
-  - event_id: "event_4"
-    description: "Test Event 4"
+  # Event 4 - Direction A
+  - event_id: "event_4_yesA_noB"
+    description: "Test Event 4 (YES on mock_a, NO on mock_b)"
     leg_a:
       venue: "mock_a"
       contract_id: "contract_8"
       outcome: "YES"
+    leg_b:
+      venue: "mock_b"
+      contract_id: "contract_8"
+      outcome: "NO"
+
+  # Event 4 - Direction B
+  - event_id: "event_4_noA_yesB"
+    description: "Test Event 4 (NO on mock_a, YES on mock_b)"
+    leg_a:
+      venue: "mock_a"
+      contract_id: "contract_8"
+      outcome: "NO"
     leg_b:
       venue: "mock_b"
       contract_id: "contract_8"

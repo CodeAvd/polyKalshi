@@ -15,7 +15,10 @@ class TestCostCalculator:
         calculator = CostCalculator(config)
 
         notional = Money(1000)
-        fee = calculator.calculate_trading_fee(Platform.MOCK_A, notional, is_maker=False)
+        price = Money("0.50")
+        fee = calculator.calculate_trading_fee(
+            Platform.MOCK_A, notional, price, is_maker=False
+        )
 
         assert fee.amount == Money(2).amount  # 0.2% of 1000 = 2
 
@@ -26,7 +29,10 @@ class TestCostCalculator:
         calculator = CostCalculator(config)
 
         notional = Money(1000)
-        fee = calculator.calculate_trading_fee(Platform.MOCK_A, notional, is_maker=True)
+        price = Money("0.50")
+        fee = calculator.calculate_trading_fee(
+            Platform.MOCK_A, notional, price, is_maker=True
+        )
 
         assert fee.amount == Money(1).amount  # 0.1% of 1000 = 1
 
@@ -37,9 +43,10 @@ class TestCostCalculator:
         calculator = CostCalculator(config)
 
         notional = Money(1000)
+        price = Money("0.50")
         slippage = Money(5)
         total = calculator.calculate_total_cost(
-            Platform.MOCK_A, notional, slippage, is_maker=False
+            Platform.MOCK_A, notional, price, slippage, is_maker=False
         )
 
         # Fee (2) + slippage (5) = 7
