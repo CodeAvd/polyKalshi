@@ -12,6 +12,7 @@ from arbscan.domain.models import OrderBook, Platform
 from arbscan.engine.costs import CostCalculator
 from arbscan.engine.opportunities import OpportunityFinder
 from arbscan.engine.slippage import SlippageEstimator
+from arbscan.matching import MappingLoadError, load_mapping, mapping_to_dict
 from arbscan.matching.manual_map import ManualMatcher
 from arbscan.observability.log import get_logger, setup_logging
 from arbscan.storage.db import Database
@@ -35,6 +36,11 @@ def main() -> None:
     help="Path to config.yaml file",
 )
 @click.option(
+    "--mapping",
+    type=click.Path(exists=True),
+    help="Path to mapping.yaml file (required for production use)",
+)
+@click.option(
     "--output",
     type=click.Path(),
     help="Output JSON file for opportunities",
@@ -44,21 +50,23 @@ def main() -> None:
     is_flag=True,
     help="Skip saving to database",
 )
-def scan(config: str | None, output: str | None, no_db: bool) -> None:
+def scan(config: str | None, mapping: str | None, output: str | None, no_db: bool) -> None:
     """
     Scan for arbitrage opportunities and output results.
 
     This is the main command for the MVP. It:
     1. Loads config and initializes adapters
     2. Fetches markets and order books
-    3. Matches markets across platforms
+    3. Matches markets across platforms (using mapping file if provided)
     4. Calculates opportunities with costs
     5. Outputs results (console, DB, JSON)
     """
-    asyncio.run(_scan(config, output, no_db))
+    asyncio.run(_scan(config, mapping, output, no_db))
 
 
-async def _scan(config_path: str | None, output_path: str | None, no_db: bool) -> None:
+async def _scan(
+    config_path: str | None, mapping_path: str | None, output_path: str | None, no_db: bool
+) -> None:
     """Async implementation of scan command."""
     # Load config
     config = Config(config_path)
@@ -101,10 +109,27 @@ async def _scan(config_path: str | None, output_path: str | None, no_db: bool) -
         logger.info("markets_fetched", platform=adapter.platform.value, count=len(markets))
 
     # Match markets
-    event_mapping = config.get_event_mapping()
-    if not event_mapping:
-        # Auto-generate mapping for mock adapters
-        event_mapping = {f"event_{i}": [] for i in range(5)}
+    if mapping_path:
+        # Load and validate mapping file
+        try:
+            mapping_config = load_mapping(mapping_path)
+            event_mapping = mapping_to_dict(mapping_config)
+            logger.info(
+                "mapping_file_loaded",
+                path=mapping_path,
+                events=len(mapping_config.mappings),
+            )
+        except MappingLoadError as e:
+            logger.error("mapping_load_failed", error=str(e))
+            click.echo(f"Error loading mapping file: {e}", err=True)
+            return
+    else:
+        # Fallback to config or auto-generate for mock adapters
+        event_mapping = config.get_event_mapping()
+        if not event_mapping:
+            logger.warning("no_mapping_provided", mode="auto-generate")
+            # Auto-generate mapping for mock adapters
+            event_mapping = {f"event_{i}": [] for i in range(5)}
 
     matcher = ManualMatcher(event_mapping)
     market_pairs = matcher.get_cross_platform_pairs(all_markets)

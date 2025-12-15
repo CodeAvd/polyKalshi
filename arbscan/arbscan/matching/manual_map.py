@@ -46,11 +46,11 @@ class ManualMatcher:
         grouped: dict[str, list[Market]] = defaultdict(list)
 
         for market in markets:
-            # Use the market's own event_id if available, otherwise look up in mapping
-            event_id: str | None = market.event_id
-            if event_id not in self.mapping:
-                # Try to find in reverse mapping
-                event_id = self.market_to_event.get(market.market_id)
+            # Build stable market ID: "venue:contract_id:outcome"
+            stable_id = f"{market.platform.value}:{market.market_id}:{market.outcome.value}"
+
+            # Look up in reverse mapping
+            event_id = self.market_to_event.get(stable_id)
 
             if event_id:
                 grouped[event_id].append(market)

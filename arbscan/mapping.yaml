@@ -1,0 +1,60 @@
+# Working Event Mapping for Mock Adapters
+# This maps deterministic contract IDs across mock_a and mock_b
+
+version: "1.0"
+
+mappings:
+  - event_id: "event_0"
+    description: "Test Event 0"
+    leg_a:
+      venue: "mock_a"
+      contract_id: "contract_0"
+      outcome: "YES"
+    leg_b:
+      venue: "mock_b"
+      contract_id: "contract_0"
+      outcome: "YES"
+
+  - event_id: "event_1"
+    description: "Test Event 1"
+    leg_a:
+      venue: "mock_a"
+      contract_id: "contract_2"
+      outcome: "YES"
+    leg_b:
+      venue: "mock_b"
+      contract_id: "contract_2"
+      outcome: "YES"
+
+  - event_id: "event_2"
+    description: "Test Event 2"
+    leg_a:
+      venue: "mock_a"
+      contract_id: "contract_4"
+      outcome: "YES"
+    leg_b:
+      venue: "mock_b"
+      contract_id: "contract_4"
+      outcome: "YES"
+
+  - event_id: "event_3"
+    description: "Test Event 3"
+    leg_a:
+      venue: "mock_a"
+      contract_id: "contract_6"
+      outcome: "YES"
+    leg_b:
+      venue: "mock_b"
+      contract_id: "contract_6"
+      outcome: "YES"
+
+  - event_id: "event_4"
+    description: "Test Event 4"
+    leg_a:
+      venue: "mock_a"
+      contract_id: "contract_8"
+      outcome: "YES"
+    leg_b:
+      venue: "mock_b"
+      contract_id: "contract_8"
+      outcome: "YES"

@@ -24,6 +24,7 @@ class MockAdapter(PlatformAdapter):
         platform: Platform,
         num_markets: int = 10,
         seed: int | None = None,
+        price_seed: int | None = None,
     ) -> None:
         """
         Initialize mock adapter.
@@ -31,11 +32,13 @@ class MockAdapter(PlatformAdapter):
         Args:
             platform: Platform identifier
             num_markets: Number of mock markets to generate
-            seed: Random seed for reproducible data
+            seed: Random seed for market structure (markets generated)
+            price_seed: Separate seed for prices (allows stable IDs with varying prices)
         """
         super().__init__(platform)
         self.num_markets = num_markets
-        self.rng = random.Random(seed)
+        self.structure_rng = random.Random(seed)  # For stable market structure
+        self.price_rng = random.Random(price_seed if price_seed is not None else seed)
         self._markets: list[Market] | None = None
 
     async def get_markets(self) -> list[Market]:
@@ -57,15 +60,20 @@ class MockAdapter(PlatformAdapter):
             topic = event_topics[i % len(event_topics)]
             outcome = Outcome.YES if i % 2 == 0 else Outcome.NO
 
+            # Deterministic contract ID: just use index
+            # This ensures same mapping works across runs
+            contract_id = f"contract_{i}"
+
             market = Market(
                 platform=self.platform,
-                market_id=f"{self.platform.value}_market_{i}",
+                market_id=contract_id,  # Use contract_id as market_id for simplicity
                 event_id=event_id,
                 question=f"Will {topic} #{i//2} happen?",
                 outcome=outcome,
                 min_tick=Decimal("0.01"),
-                close_time=datetime.now(UTC) + timedelta(days=self.rng.randint(1, 30)),
-                volume_24h=Money(self.rng.uniform(1000, 100000)),
+                close_time=datetime.now(UTC)
+                + timedelta(days=self.structure_rng.randint(1, 30)),
+                volume_24h=Money(self.structure_rng.uniform(1000, 100000)),
             )
             markets.append(market)
 
@@ -79,15 +87,16 @@ class MockAdapter(PlatformAdapter):
         Creates a reasonable bid-ask spread and depth.
         """
         # Generate a random mid-price between 0.20 and 0.80
-        mid_price = Decimal(str(self.rng.uniform(0.20, 0.80)))
-        spread = Decimal(str(self.rng.uniform(0.01, 0.05)))
+        # Use price_rng so prices can vary even with stable market IDs
+        mid_price = Decimal(str(self.price_rng.uniform(0.20, 0.80)))
+        spread = Decimal(str(self.price_rng.uniform(0.01, 0.05)))
 
         # Best bid/ask
         best_bid_price = mid_price - spread / 2
         best_ask_price = mid_price + spread / 2
 
         # Generate order book depth (3-5 levels)
-        num_levels = self.rng.randint(3, 5)
+        num_levels = self.price_rng.randint(3, 5)
 
         bids: list[Order] = []
         asks: list[Order] = []
@@ -96,13 +105,13 @@ class MockAdapter(PlatformAdapter):
             # Bids decrease in price as we go down the book
             bid_price = best_bid_price - Decimal(str(level * 0.01))
             bid_price = max(bid_price, Decimal("0.01"))  # Floor at 1 cent
-            bid_size = Money(self.rng.uniform(100, 5000))
+            bid_size = Money(self.price_rng.uniform(100, 5000))
             bids.append(Order(price=Money(bid_price), size=bid_size))
 
             # Asks increase in price as we go up the book
             ask_price = best_ask_price + Decimal(str(level * 0.01))
             ask_price = min(ask_price, Decimal("0.99"))  # Cap at 99 cents
-            ask_size = Money(self.rng.uniform(100, 5000))
+            ask_size = Money(self.price_rng.uniform(100, 5000))
             asks.append(Order(price=Money(ask_price), size=ask_size))
 
         return OrderBook(

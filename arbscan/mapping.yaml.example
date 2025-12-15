@@ -1,0 +1,74 @@
+# Event Mapping Configuration
+#
+# This file defines cross-venue arbitrage opportunities.
+# Each mapping specifies two contracts on different venues
+# that represent the same event and outcome.
+
+version: "1.0"
+
+mappings:
+  # Example 1: Sports event
+  - event_id: "nfl_chiefs_vs_ravens_2024"
+    description: "NFL: Kansas City Chiefs vs Baltimore Ravens"
+    league: "NFL"
+    start_time: "2024-12-15T20:00:00Z"
+    leg_a:
+      venue: "mock_a"
+      contract_id: "contract_0"
+      outcome: "YES"
+    leg_b:
+      venue: "mock_b"
+      contract_id: "contract_0"
+      outcome: "YES"
+
+  # Example 2: Political event
+  - event_id: "election_2024_winner"
+    description: "2024 Presidential Election Winner"
+    league: "Politics"
+    leg_a:
+      venue: "mock_a"
+      contract_id: "contract_2"
+      outcome: "YES"
+    leg_b:
+      venue: "mock_b"
+      contract_id: "contract_2"
+      outcome: "YES"
+
+  # Example 3: Economic indicator
+  - event_id: "fed_rate_decision_dec_2024"
+    description: "Fed Rate Cut in December 2024"
+    league: "Economics"
+    leg_a:
+      venue: "mock_a"
+      contract_id: "contract_4"
+      outcome: "NO"
+    leg_b:
+      venue: "mock_b"
+      contract_id: "contract_4"
+      outcome: "NO"
+
+  # Example 4: Tech/Product
+  - event_id: "apple_vision_pro_sales_q1"
+    description: "Apple Vision Pro Q1 Sales Target"
+    league: "Technology"
+    leg_a:
+      venue: "mock_a"
+      contract_id: "contract_6"
+      outcome: "YES"
+    leg_b:
+      venue: "mock_b"
+      contract_id: "contract_6"
+      outcome: "YES"
+
+  # Example 5: Weather/Climate
+  - event_id: "el_nino_2024_strength"
+    description: "El Niño Strong in 2024"
+    league: "Weather"
+    leg_a:
+      venue: "mock_a"
+      contract_id: "contract_8"
+      outcome: "YES"
+    leg_b:
+      venue: "mock_b"
+      contract_id: "contract_8"
+      outcome: "YES"

@@ -30,9 +30,26 @@ class PlatformAdapter(ABC):
         Fetch all available markets from the platform.
 
         Returns:
-            List of Market objects
+            List of Market objects with stable market_id fields
         """
         pass
+
+    def get_stable_market_id(self, market: Market) -> str:
+        """
+        Get stable market ID for use in mappings.
+
+        This should be deterministic and stable across runs.
+        Format: "venue:contract_id:outcome"
+
+        Args:
+            market: Market object
+
+        Returns:
+            Stable market identifier string
+        """
+        # Default implementation uses market_id directly
+        # But adapters can override for custom formats
+        return f"{self.platform.value}:{market.market_id}:{market.outcome.value}"
 
     @abstractmethod
     async def get_order_book(self, market: Market) -> OrderBook:
