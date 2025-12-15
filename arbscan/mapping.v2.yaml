@@ -35,7 +35,66 @@ mappings:
         ticker: "KXSB-26-LAC"
         yes_means: "YES"
 
+  # ============================================================================
+  # TEMPLATE: Use discovery helpers to find matches
+  # ============================================================================
+  # 
+  # 1. Search Polymarket for your market:
+  #    python get_polymarket_tokens.py "search term"
+  #
+  # 2. Find matching Kalshi markets:
+  #    python suggest_pairs.py "Will <question>?"
+  #
+  # 3. Fill in the template below with the token IDs and ticker
+  # ============================================================================
+
+  # TODO: Add 9 more mappings using the discovery helpers
+  # 
+  # PRIORITY MARKETS TO MAP (shorter-horizon, high-volume):
+  # 
+  # 1. Presidential Election 2024 outcomes (if still active)
+  #    - "Will Trump win 2024 election?"
+  #    - "Will Biden win 2024 election?"
+  #    - State-specific outcomes
+  #
+  # 2. Near-term political events (next 3-6 months)
+  #    - Cabinet confirmations
+  #    - Bill passages
+  #    - Supreme Court rulings
+  #
+  # 3. Economic indicators (monthly/quarterly)
+  #    - "Will CPI be above X% in Month Y?"
+  #    - "Will GDP grow by X% in Quarter Y?"
+  #    - Fed rate decisions
+  #
+  # 4. Sports (next 2-4 weeks)
+  #    - Playoff games
+  #    - Championship matches
+  #    - Player performance props (if matching resolution)
+  #
+  # 5. "By date" binary markets
+  #    - "Will X happen by Date Y?"
+  #    - Look for IDENTICAL wording and resolution rules
+  #
+  # TEMPLATE FOR NEW MAPPINGS:
+  # 
+  # - event_id: "short_identifier"
+  #   description: "Full question text (must match exactly)"
+  #   time_to_close_min_minutes: 120  # 2 hours minimum
+  #   league: "POLITICS" or "NFL" or "NBA" etc.
+  #   
+  #   venues:
+  #     polymarket:
+  #       token_id_yes: "LONG_TOKEN_ID_FROM_get_polymarket_tokens.py"
+  #       token_id_no: "LONG_TOKEN_ID_FROM_get_polymarket_tokens.py"
+  #     
+  #     kalshi:
+  #       ticker: "TICKER_FROM_suggest_pairs.py"
+  #       yes_means: "YES"
+
+# ============================================================================
 # CONVENTIONS (enforce everywhere):
+# ============================================================================
 # - price: dollars per contract, range [0, 1]
 # - contracts: integer count (same across both platforms)
 # - cost: price × contracts (dollars)
@@ -47,3 +106,21 @@ mappings:
 #   maker: ceil(1.75 × contracts × price × (1 - price))
 #
 # Where price is in cents [0, 100], then divide by 100 for dollars
+#
+# ============================================================================
+# DISCOVERY WORKFLOW:
+# ============================================================================
+# 1. Find Polymarket market:
+#    python get_polymarket_tokens.py "Trump"
+#
+# 2. Find matching Kalshi market:
+#    python get_kalshi_markets.py "Trump"
+#    OR
+#    python suggest_pairs.py "Will Trump win the 2024 election?"
+#
+# 3. Verify resolution rules match EXACTLY
+#
+# 4. Add mapping to this file
+#
+# 5. Test with:
+#    python manual_scan_v2.py --mapping mapping.v2.yaml --target-contracts 10

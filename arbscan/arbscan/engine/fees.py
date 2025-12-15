@@ -172,9 +172,14 @@ class KalshiFeeModel(FeeModel):
         """
         Calculate Kalshi fee using the formula.
 
+        MVP CONTRACT-BASED FEE CALCULATION:
+        - Input: contracts (C) and price per contract (P)
+        - Formula: fee = coef × C × P × (1 - P)
+        - We receive notional = C × P, so: fee = coef × notional × (1 - P)
+
         Args:
-            notional: Gross trade amount (C × P in Kalshi terms)
-            price: Price per contract (P in Kalshi terms)
+            notional: Gross trade amount (C × P in Kalshi terms = contracts × price)
+            price: Price per contract (P in Kalshi terms, MUST be in [0, 1])
             is_maker: Whether this is a maker order
             **kwargs: Can include 'product_ticker' for special products
 
@@ -195,10 +200,17 @@ class KalshiFeeModel(FeeModel):
         else:
             coef = self.STANDARD_MAKER_COEF if is_maker else self.STANDARD_TAKER_COEF
 
-        # Calculate: fee = coef × C × P × (1 - P)
-        # We have: notional = C × P
-        # So: C = notional / P
-        # Therefore: fee = coef × notional × (1 - P)
+        # MVP CONTRACT-BASED FEE CALCULATION:
+        # Given: notional = C × P (contracts times price per contract)
+        # Formula: fee = coef × C × P × (1 - P)
+        # Simplifies to: fee = coef × notional × (1 - P)
+        
+        # Price normalization check (MVP requirement)
+        if price.amount < 0 or price.amount > 1:
+            raise ValueError(
+                f"Price normalization violation in fee calculation: "
+                f"price={price.amount} must be in [0, 1]"
+            )
 
         if price.amount == 0:
             return Money.zero()

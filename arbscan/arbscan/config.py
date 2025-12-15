@@ -30,10 +30,15 @@ class Settings(BaseSettings):
     # Database
     db_path: str = Field(default="data/arbscan.db", description="Path to SQLite database")
 
-    # Scanning
+    # Scanning (MVP CONTRACTS-BASED DEFAULTS - PRODUCTION READY)
     min_edge_pct: float = Field(default=0.01, description="Minimum net edge percentage (0.01 = 1%)")
-    position_size: float = Field(default=1000.0, description="Default position size in USD")
-    scan_interval: int = Field(default=60, description="Seconds between scans")
+    max_edge_pct: float = Field(default=0.05, description="Maximum net edge percentage (0.05 = 5%)")
+    target_contracts: int = Field(default=10, description="Target number of contracts per leg (MVP sizing input)")
+    position_size: float = Field(default=1000.0, description="[DEPRECATED] Use target_contracts instead")
+    scan_interval: int = Field(default=15, description="Seconds between scans (production: 15-30s)")
+    max_quote_age_ms: int = Field(default=5000, description="Maximum quote age in milliseconds")
+    max_slippage_bps: int = Field(default=25, description="Maximum slippage in basis points")
+    min_time_to_close_minutes: int = Field(default=120, description="Minimum time to close in minutes")
 
     # API Keys (if needed later for real platforms)
     polymarket_api_key: str | None = Field(default=None, description="Polymarket API key")
