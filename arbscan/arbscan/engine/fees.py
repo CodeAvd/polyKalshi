@@ -69,21 +69,32 @@ class PolymarketFeeModel(FeeModel):
     Polymarket fee model.
 
     According to Polymarket documentation:
-    - No trading fees for buying/selling shares
-    - However, fees may vary by environment/jurisdiction
+    - No trading fees for buying/selling shares on CLOB
+    - Configurable "operational costs" for transfers, gas, etc.
+
+    Trading fees: Set via config (default: 0.0)
+    Operational costs: Separate bucket for realism (transfers, gas, etc.)
 
     Reference: https://docs.polymarket.com
     """
 
-    def __init__(self, fee_rate: float = 0.0):
+    def __init__(
+        self,
+        trading_fee_rate: float = 0.0,
+        operational_cost_per_trade: float = 0.0,
+    ):
         """
         Initialize Polymarket fee model.
 
         Args:
-            fee_rate: Override fee rate (default: 0.0 = no fees)
-                     Set via config for specific environments
+            trading_fee_rate: Trading fee as percentage (default: 0.0 = no fees)
+                            Can be set via config if needed
+            operational_cost_per_trade: Fixed operational cost per trade in USD
+                                       (e.g., gas fees, transfer costs)
+                                       Default: 0.0
         """
-        self.fee_rate = Percentage(Decimal(str(fee_rate)))
+        self.trading_fee_rate = Percentage(Decimal(str(trading_fee_rate)))
+        self.operational_cost = Money(operational_cost_per_trade)
 
     def calculate_fee(
         self,
@@ -92,8 +103,14 @@ class PolymarketFeeModel(FeeModel):
         is_maker: bool = False,
         **kwargs,
     ) -> Money:
-        """Calculate Polymarket fee (default: zero)."""
-        return self.fee_rate.apply_to(notional)
+        """
+        Calculate Polymarket fee (default: zero trading fee + optional operational cost).
+
+        Returns:
+            Total fee (trading fee + operational cost)
+        """
+        trading_fee = self.trading_fee_rate.apply_to(notional)
+        return trading_fee + self.operational_cost
 
 
 class KalshiFeeModel(FeeModel):
@@ -219,9 +236,13 @@ class FeeModelFactory:
         config = config or {}
 
         if platform == Platform.POLYMARKET:
-            # Polymarket: default no fees, but configurable
-            fee_rate = config.get("fee_rate", 0.0)
-            return PolymarketFeeModel(fee_rate=fee_rate)
+            # Polymarket: default no trading fees, optional operational costs
+            trading_fee_rate = config.get("trading_fee_rate", 0.0)
+            operational_cost = config.get("operational_cost_per_trade", 0.0)
+            return PolymarketFeeModel(
+                trading_fee_rate=trading_fee_rate,
+                operational_cost_per_trade=operational_cost,
+            )
 
         elif platform == Platform.KALSHI:
             # Kalshi: formula-based fees

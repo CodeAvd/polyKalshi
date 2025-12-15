@@ -67,13 +67,16 @@ class Config:
 
         Returns:
             Dict mapping platform -> fee config
-            - Polymarket: {"fee_rate": 0.0} (no fees by default)
-            - Kalshi: {} (uses formula-based fees)
+            - Polymarket: {"trading_fee_rate": 0.0, "operational_cost_per_trade": 0.0}
+            - Kalshi: {} (uses formula-based fees: 0.07 × C × P × (1-P) taker, 0.0175 maker)
             - Mock platforms: {"maker": X, "taker": Y}
         """
         default_fees = {
-            Platform.POLYMARKET: {"fee_rate": 0.0},  # No trading fees
-            Platform.KALSHI: {},  # Formula-based fees
+            Platform.POLYMARKET: {
+                "trading_fee_rate": 0.0,  # No trading fees on CLOB
+                "operational_cost_per_trade": 0.0,  # Optional: gas, transfers
+            },
+            Platform.KALSHI: {},  # Formula-based fees (hardcoded in model)
             Platform.MOCK_A: {"maker": 0.001, "taker": 0.002},
             Platform.MOCK_B: {"maker": 0.0015, "taker": 0.0025},
         }

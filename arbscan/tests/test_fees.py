@@ -53,9 +53,9 @@ class TestPolymarketFeeModel:
 
         assert fee.amount == Decimal("0")
 
-    def test_custom_fee_rate(self):
-        """Test Polymarket with custom fee rate (e.g., US environment)."""
-        model = PolymarketFeeModel(fee_rate=0.02)  # 2% fee
+    def test_custom_trading_fee_rate(self):
+        """Test Polymarket with custom trading fee rate."""
+        model = PolymarketFeeModel(trading_fee_rate=0.02)  # 2% trading fee
 
         notional = Money(1000)
         price = Money("0.50")
@@ -63,6 +63,34 @@ class TestPolymarketFeeModel:
 
         # 2% of $1000 = $20
         assert fee.amount == Decimal("20.00")
+
+    def test_operational_cost(self):
+        """Test Polymarket with operational costs (gas, transfers)."""
+        model = PolymarketFeeModel(
+            trading_fee_rate=0.0,  # No trading fee
+            operational_cost_per_trade=0.50,  # $0.50 gas per trade
+        )
+
+        notional = Money(1000)
+        price = Money("0.50")
+        fee = model.calculate_fee(notional, price)
+
+        # Only operational cost: $0.50
+        assert fee.amount == Decimal("0.50")
+
+    def test_combined_fees(self):
+        """Test Polymarket with both trading fee and operational cost."""
+        model = PolymarketFeeModel(
+            trading_fee_rate=0.01,  # 1% trading fee
+            operational_cost_per_trade=0.25,  # $0.25 operational cost
+        )
+
+        notional = Money(1000)
+        price = Money("0.50")
+        fee = model.calculate_fee(notional, price)
+
+        # 1% of $1000 = $10 + $0.25 = $10.25
+        assert fee.amount == Decimal("10.25")
 
 
 class TestKalshiFeeModel:
@@ -218,10 +246,15 @@ class TestFeeModelFactory:
 
         # Test with custom config
         model_custom = FeeModelFactory.create_fee_model(
-            Platform.POLYMARKET, {"fee_rate": 0.02}
+            Platform.POLYMARKET,
+            {
+                "trading_fee_rate": 0.02,
+                "operational_cost_per_trade": 0.10,
+            },
         )
         fee = model_custom.calculate_fee(Money(100), Money("0.50"))
-        assert fee.amount == Decimal("2.00")
+        # 2% of $100 + $0.10 = $2.10
+        assert fee.amount == Decimal("2.10")
 
     def test_create_kalshi_model(self):
         """Test factory creates correct Kalshi model."""

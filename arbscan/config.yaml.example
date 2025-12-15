@@ -7,20 +7,27 @@ platforms:
   # - polymarket
   # - kalshi
 
-# Trading fees per platform (as decimal, e.g., 0.001 = 0.1%)
+# Trading fees per platform
 fees:
+  # Mock platforms: percentage-based fees (decimal, e.g., 0.001 = 0.1%)
   mock_a:
     maker: 0.001  # 0.1% maker fee
     taker: 0.002  # 0.2% taker fee
   mock_b:
     maker: 0.0015  # 0.15% maker fee
     taker: 0.0025  # 0.25% taker fee
+  
+  # Polymarket: No trading fees on CLOB by default
+  # Optional: Add operational costs for gas, transfers, etc.
   polymarket:
-    maker: 0.00
-    taker: 0.02  # 2% on Polymarket
-  kalshi:
-    maker: 0.00
-    taker: 0.07  # 7% on Kalshi
+    trading_fee_rate: 0.0  # No trading fees (documented default)
+    operational_cost_per_trade: 0.0  # Optional: set to e.g., 0.10 for $0.10 gas per trade
+  
+  # Kalshi: Formula-based fees (hardcoded in KalshiFeeModel)
+  # Taker: round_up(0.07 × contracts × price × (1 - price))
+  # Maker: round_up(0.0175 × contracts × price × (1 - price))
+  # No config needed - formula is official and automatic
+  kalshi: {}
 
 # Manual event mapping (event_id -> list of market_ids)
 # This maps "the same event" across different platforms
