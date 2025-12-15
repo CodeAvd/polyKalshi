@@ -146,12 +146,20 @@ class OpportunityFinderV2:
         # Calculate shares (approximately equal for both legs)
         shares = actual_size.amount / buy_depth.avg_fill_price.amount
 
-        # Calculate fees
+        # Calculate fees (pass price for platform-specific fee models like Kalshi)
         fee_buy = self.cost_calculator.calculate_trading_fee(
-            buy_market.platform, actual_size, is_maker=False
+            buy_market.platform,
+            actual_size,
+            buy_depth.avg_fill_price,
+            is_maker=False,
+            product_ticker=buy_market.event_id,
         )
         fee_sell = self.cost_calculator.calculate_trading_fee(
-            sell_market.platform, actual_size, is_maker=False
+            sell_market.platform,
+            actual_size,
+            sell_depth.avg_fill_price,
+            is_maker=False,
+            product_ticker=sell_market.event_id,
         )
 
         # Build leg breakdowns

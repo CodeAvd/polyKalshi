@@ -24,7 +24,7 @@ mappings:
     leg_b:
       venue: "mock_b"
       contract_id: "contract_2"
-      outcome: "YES"
+      outcome: "NO"
     description: "Test event 1"
 """
         with tempfile.NamedTemporaryFile(mode="w", suffix=".yaml", delete=False) as f:
@@ -94,7 +94,7 @@ mappings:
     leg_b:
       venue: "mock_b"
       contract_id: "c2"
-      outcome: "YES"
+      outcome: "NO"
   - event_id: "event_2"
     leg_a:
       venue: "mock_a"
@@ -103,7 +103,7 @@ mappings:
     leg_b:
       venue: "mock_b"
       contract_id: "c4"
-      outcome: "NO"
+      outcome: "YES"
 """
         with tempfile.NamedTemporaryFile(mode="w", suffix=".yaml", delete=False) as f:
             f.write(yaml_content)
@@ -118,6 +118,6 @@ mappings:
             assert "event_1" in mapping_dict
             assert "event_2" in mapping_dict
             assert "mock_a:c1:YES" in mapping_dict["event_1"]
-            assert "mock_b:c2:YES" in mapping_dict["event_1"]
+            assert "mock_b:c2:NO" in mapping_dict["event_1"]
         finally:
             path.unlink()

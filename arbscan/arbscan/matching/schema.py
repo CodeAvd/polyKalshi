@@ -57,17 +57,21 @@ class EventMapping(BaseModel):
         return v.strip()
 
     def model_post_init(self, __context: object) -> None:
-        """Validate cross-leg consistency."""
+        """Validate cross-leg consistency for delta-neutral hedges."""
         # Check that legs are on different venues
         if self.leg_a.venue == self.leg_b.venue:
             raise ValueError(
                 f"Legs must be on different venues: {self.leg_a.venue} == {self.leg_b.venue}"
             )
 
-        # Check that both legs are same outcome (YES vs YES or NO vs NO)
-        if self.leg_a.outcome != self.leg_b.outcome:
+        # For delta-neutral hedges, legs must have OPPOSITE outcomes
+        # (YES on venue A + NO on venue B, or vice versa)
+        # This ensures fixed payout regardless of which outcome occurs
+        if self.leg_a.outcome == self.leg_b.outcome:
             raise ValueError(
-                f"Legs must have same outcome: {self.leg_a.outcome} != {self.leg_b.outcome}"
+                f"Legs must have opposite outcomes for delta-neutral hedge. "
+                f"Got: {self.leg_a.outcome} on both legs. "
+                f"Use YES/NO or NO/YES to create a hedge."
             )
 
 

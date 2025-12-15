@@ -124,10 +124,10 @@ class OpportunityFinder:
 
         # Calculate costs
         fee_buy = self.cost_calculator.calculate_trading_fee(
-            buy_market.platform, notional, is_maker=False
+            buy_market.platform, notional, avg_buy_price, is_maker=False
         )
         fee_sell = self.cost_calculator.calculate_trading_fee(
-            sell_market.platform, notional, is_maker=False
+            sell_market.platform, notional, avg_sell_price, is_maker=False
         )
 
         total_fees = fee_buy + fee_sell
