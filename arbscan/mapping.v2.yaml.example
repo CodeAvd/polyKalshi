@@ -1,0 +1,76 @@
+# Mapping Configuration v2.0
+#
+# This format stores BOTH outcomes (YES/NO) per venue, allowing the engine
+# to automatically evaluate both hedge directions:
+# - YES(venue1) + NO(venue2)
+# - NO(venue1) + YES(venue2)
+#
+# The engine picks the best direction automatically.
+
+version: "2.0"
+
+mappings:
+  # Example 1: Presidential Election (Polymarket + Kalshi)
+  - event_id: "pres_2024_winner"
+    description: "Will Trump win 2024 Presidential Election?"
+    time_to_close_min_minutes: 60  # Reject if < 60 minutes to close
+    
+    venues:
+      # Polymarket: Both token IDs required
+      polymarket:
+        token_id_yes: "0x1234567890abcdef1234567890abcdef12345678"  # YES token
+        token_id_no: "0xabcdef1234567890abcdef1234567890abcdef12"   # NO token
+      
+      # Kalshi: Ticker + sanity check
+      kalshi:
+        ticker: "PRES-2024-TRUMP"
+        yes_means: "YES"  # Sanity: YES means Trump wins
+  
+  # Example 2: NFL Game (Polymarket + Opinion)
+  - event_id: "nfl_chiefs_win_sb59"
+    description: "Will Kansas City Chiefs win Super Bowl 59?"
+    time_to_close_min_minutes: 120
+    league: "NFL"
+    
+    venues:
+      polymarket:
+        token_id_yes: "0x9999888877776666555544443333222211110000"
+        token_id_no: "0x0000111122223333444455556666777788889999"
+      
+      opinion:
+        token_id_yes: "OP_CHIEFS_YES"
+        token_id_no: "OP_CHIEFS_NO"
+  
+  # Example 3: Three-way mapping (all venues)
+  - event_id: "btc_100k_jan_2025"
+    description: "Will Bitcoin reach $100k by January 31, 2025?"
+    time_to_close_min_minutes: 1440  # 24 hours
+    league: "Crypto"
+    
+    venues:
+      polymarket:
+        token_id_yes: "0xaaaaaabbbbbbccccccddddddeeeeeeffffffffff"
+        token_id_no: "0xffffffeeeeeeddddddccccccbbbbbbaaaaaaa00"
+      
+      kalshi:
+        ticker: "BTC-31JAN25-100K"
+        yes_means: "YES"
+      
+      opinion:
+        token_id_yes: "OP_BTC_100K_YES"
+        token_id_no: "OP_BTC_100K_NO"
+
+# Validation Rules (enforced by schema):
+# ✅ Only binary markets (YES/NO)
+# ✅ Both tokens exist for each venue
+# ✅ At least 2 venues per event
+# ✅ Market is open (not resolved/closed)
+# ✅ time_to_close >= threshold
+# ✅ No duplicate contracts across events
+
+# Notes:
+# - Token IDs for Polymarket: Get from Gamma API response
+# - Tickers for Kalshi: Use the market ticker (e.g., "PRES-2024-TRUMP")
+# - Opinion token IDs: Get from Opinion.trade API
+# - The engine will fetch both YES and NO order books per venue
+# - Both hedge directions are evaluated automatically
