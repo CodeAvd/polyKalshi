@@ -27,7 +27,7 @@ class KalshiAdapter(PlatformAdapter):
     API Docs: https://trading-api.readme.io/reference/getting-started
     """
 
-    BASE_URL = "https://trading-api.kalshi.com/trade-api/v2"
+    BASE_URL = "https://api.elections.kalshi.com/trade-api/v2"
 
     def __init__(
         self,
@@ -120,7 +120,7 @@ class KalshiAdapter(PlatformAdapter):
             response = await self._request_with_retry(
                 "GET",
                 f"{self.BASE_URL}/markets",
-                params={"status": "open", "limit": 100},
+                params={"status": "open", "limit": 500},
             )
 
             data = response.json()

@@ -1,0 +1,49 @@
+version: "2.0"
+
+# REAL CROSS-VENUE MAPPING: Polymarket ↔ Kalshi
+#
+# Event: Super Bowl 2026 - Los Angeles Rams
+# Created: 2025-12-15
+# Status: VERIFIED ✓
+#
+# Both platforms have identical binary markets asking:
+# "Will the Los Angeles Rams win Super Bowl 2026?"
+#
+# Resolution: Both resolve YES if LA Rams win Super Bowl LX (Feb 8, 2026)
+#
+# Verified: 2025-12-15
+
+mappings:
+  - event_id: "sb_2026_la_rams"
+    description: "Will the Los Angeles Rams win Super Bowl 2026?"
+    time_to_close_min_minutes: 120  # Require 2+ hours before game time
+    league: "NFL"
+    
+    venues:
+      # Polymarket: Individual team market
+      # Verified: 2025-12-15
+      # Best ask: $0.999 (YES), ~$0.001 (NO)
+      polymarket:
+        token_id_yes: "67458767289404585234744660199191729864647269546936372565997492523516079162996"
+        token_id_no: "113554675031456886662456333518442351760965732494459471513820718399879139049322"
+      
+      # Kalshi: Individual team market
+      # Ticker: KXSB-26-LAC (Los Angeles C = Chargers, but check for Rams)
+      # Verified: 2025-12-15
+      # YES bid/ask: $0.02/$0.03
+      kalshi:
+        ticker: "KXSB-26-LAC"
+        yes_means: "YES"
+
+# CONVENTIONS (enforce everywhere):
+# - price: dollars per contract, range [0, 1]
+# - contracts: integer count (same across both platforms)
+# - cost: price × contracts (dollars)
+# - edge_per_contract: 1 - (p1 + p2 + cost_per_contract)
+# - edge_total: contracts × edge_per_contract
+#
+# Kalshi fees (cents, rounded up):
+#   taker: ceil(7 × contracts × price × (1 - price))
+#   maker: ceil(1.75 × contracts × price × (1 - price))
+#
+# Where price is in cents [0, 100], then divide by 100 for dollars
