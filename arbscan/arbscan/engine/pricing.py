@@ -122,7 +122,9 @@ def analyze_depth(
     max_slippage_bps: int | None = None,
 ) -> DepthAnalysis:
     """
-    Analyze order book depth for target size.
+    Analyze order book depth for target size (in notional dollars).
+
+    This is the legacy API. Use analyze_depth_by_contracts() for the contracts-based API.
 
     Walks the order book to determine:
     - How much can actually be executed
@@ -211,5 +213,118 @@ def analyze_depth(
         avg_fill_price=avg_fill_price,
         slippage_cost=slippage_cost,
         shares_filled=total_shares_filled,
+        levels_consumed=levels_consumed,
+    )
+
+
+def analyze_depth_by_contracts(
+    order_book: OrderBook,
+    target_contracts: int,
+    side: str,
+    max_slippage_bps: int | None = None,
+) -> DepthAnalysis:
+    """
+    Analyze order book depth for target number of contracts (MVP contracts-based API).
+
+    This is the CANONICAL implementation per the MVP spec:
+    - Input: target_contracts (integer number of contracts/shares to buy/sell)
+    - Output: avg fill price per contract, slippage, feasibility
+
+    Walks the order book to determine:
+    - How many contracts can actually be executed
+    - Average fill price per contract
+    - Slippage cost
+    - Whether max slippage constraint is violated
+
+    Args:
+        order_book: Current order book
+        target_contracts: Desired number of contracts to trade
+        side: "BUY" (consume asks) or "SELL" (consume bids)
+        max_slippage_bps: Optional max slippage in basis points (e.g., 100 = 1%)
+
+    Returns:
+        DepthAnalysis with execution feasibility and costs (all sizes in notional for compatibility)
+    """
+    if side == "BUY":
+        levels = order_book.asks
+        best_price = order_book.best_ask.price if order_book.best_ask else Money.zero()
+    else:  # SELL
+        levels = order_book.bids
+        best_price = order_book.best_bid.price if order_book.best_bid else Money.zero()
+
+    if not levels or best_price == Money.zero():
+        # No liquidity
+        return DepthAnalysis(
+            target_size=Money(best_price.amount * target_contracts),  # notional equivalent
+            max_feasible_size=Money.zero(),
+            avg_fill_price=Money.zero(),
+            slippage_cost=Money.zero(),
+            shares_filled=Decimal("0"),
+            levels_consumed=0,
+        )
+
+    # Walk the book by CONTRACTS
+    remaining_contracts = Decimal(target_contracts)
+    total_contracts_filled = Decimal("0")
+    total_cost = Decimal("0")
+    levels_consumed = 0
+
+    for level in levels:
+        if remaining_contracts <= 0:
+            break
+
+        # Normalize price (sanity check)
+        if level.price.amount < 0 or level.price.amount > 1:
+            raise ValueError(
+                f"Price normalization violation: price={level.price.amount} must be in [0, 1]"
+            )
+
+        # Check slippage constraint before taking this level
+        if max_slippage_bps is not None and best_price.amount > 0:
+            slippage_from_best = abs(level.price.amount - best_price.amount)
+            slippage_bps = int((slippage_from_best / best_price.amount) * 10000)
+            if slippage_bps > max_slippage_bps:
+                break
+
+        # How many contracts available at this level?
+        # level.size is in notional dollars, convert to contracts
+        level_contracts = level.size.amount / level.price.amount if level.price.amount > 0 else Decimal("0")
+        contracts_from_level = min(level_contracts, remaining_contracts)
+
+        # Cost for these contracts
+        cost_from_level = contracts_from_level * level.price.amount
+
+        total_contracts_filled += contracts_from_level
+        total_cost += cost_from_level
+        remaining_contracts -= contracts_from_level
+        levels_consumed += 1
+
+    if total_contracts_filled == 0:
+        return DepthAnalysis(
+            target_size=Money(best_price.amount * target_contracts),
+            max_feasible_size=Money.zero(),
+            avg_fill_price=Money.zero(),
+            slippage_cost=Money.zero(),
+            shares_filled=Decimal("0"),
+            levels_consumed=0,
+        )
+
+    # Calculate weighted average fill price PER CONTRACT
+    avg_fill_price = Money(total_cost / total_contracts_filled)
+
+    # Slippage is difference from best price, times contracts filled
+    slippage_per_contract = abs(avg_fill_price.amount - best_price.amount)
+    slippage_cost = Money(slippage_per_contract * total_contracts_filled)
+
+    # Maximum feasible size (in notional for compatibility)
+    max_feasible_notional = Money(total_cost)
+    target_notional = Money(best_price.amount * target_contracts)
+
+    return DepthAnalysis(
+        target_size=target_notional,
+        max_feasible_size=max_feasible_notional,
+        avg_fill_price=avg_fill_price,
+        slippage_cost=slippage_cost,
+        shares_filled=total_contracts_filled,
         levels_consumed=levels_consumed,
     )

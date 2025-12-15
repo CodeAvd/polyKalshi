@@ -271,6 +271,115 @@ class PolymarketAdapter(PlatformAdapter):
                 timestamp=datetime.now(UTC),
             )
 
+    async def get_order_books_batch(self, markets: list[Market]) -> dict[str, OrderBook]:
+        """
+        Fetch order books for multiple markets in a single batch request.
+
+        This is MUCH faster than calling get_order_book() individually for 10-50+ markets.
+        Uses Polymarket's POST /books endpoint which accepts multiple token IDs.
+
+        Args:
+            markets: List of markets to fetch order books for
+
+        Returns:
+            Dict mapping market_id -> OrderBook
+        """
+        if not markets:
+            return {}
+
+        # Extract token IDs from markets
+        token_ids = [market.market_id for market in markets]
+        
+        # Create a lookup map for markets by token ID
+        markets_by_token_id = {market.market_id: market for market in markets}
+        
+        try:
+            # POST /books with array of token IDs
+            response = await self._request_with_retry(
+                "POST",
+                f"{self.BASE_URL}/books",
+                json={"token_ids": token_ids},
+            )
+
+            data = response.json()
+            order_books: dict[str, OrderBook] = {}
+            timestamp = datetime.now(UTC)
+
+            # Response format: array of book objects
+            # Each book has: {"token_id": "...", "bids": [...], "asks": [...]}
+            for book_data in data:
+                token_id = book_data.get("token_id")
+                if not token_id or token_id not in markets_by_token_id:
+                    continue
+
+                market = markets_by_token_id[token_id]
+
+                # Parse bids
+                bids: list[Order] = []
+                for bid_data in book_data.get("bids", []):
+                    price = Money(Decimal(bid_data.get("price", "0")))
+                    size = Money(Decimal(bid_data.get("size", "0")))
+                    bids.append(Order(price=price, size=size))
+
+                # Parse asks
+                asks: list[Order] = []
+                for ask_data in book_data.get("asks", []):
+                    price = Money(Decimal(ask_data.get("price", "0")))
+                    size = Money(Decimal(ask_data.get("size", "0")))
+                    asks.append(Order(price=price, size=size))
+
+                # Sort
+                bids.sort(key=lambda x: x.price.amount, reverse=True)
+                asks.sort(key=lambda x: x.price.amount)
+
+                order_books[token_id] = OrderBook(
+                    market=market,
+                    bids=bids,
+                    asks=asks,
+                    timestamp=timestamp,
+                )
+
+            # For any markets that didn't return data, create empty order books
+            for market in markets:
+                if market.market_id not in order_books:
+                    order_books[market.market_id] = OrderBook(
+                        market=market,
+                        bids=[],
+                        asks=[],
+                        timestamp=timestamp,
+                    )
+                    logger.warning(
+                        "polymarket_batch_missing_book",
+                        market_id=market.market_id,
+                        msg="Market not in batch response",
+                    )
+
+            logger.info(
+                "polymarket_batch_books_fetched",
+                requested=len(markets),
+                received=len(order_books),
+            )
+            return order_books
+
+        except Exception as e:
+            logger.error(
+                "polymarket_batch_books_failed",
+                error=str(e),
+                market_count=len(markets),
+                exc_info=True,
+            )
+            # Fall back to empty order books on error
+            timestamp = datetime.now(UTC)
+            return {
+                market.market_id: OrderBook(
+                    market=market,
+                    bids=[],
+                    asks=[],
+                    timestamp=timestamp,
+                )
+                for market in markets
+            }
+
     async def health_check(self) -> bool:
         """
         Check if Polymarket API is accessible.

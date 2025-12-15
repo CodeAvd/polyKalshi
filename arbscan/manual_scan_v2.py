@@ -27,20 +27,69 @@ from arbscan.observability.log import get_logger, setup_logging
 logger = get_logger(__name__)
 
 
+class ScanStats:
+    """Track scan statistics and rejection reasons."""
+    def __init__(self):
+        self.total_events = 0
+        self.events_evaluated = 0
+        self.opportunities_flagged = 0
+        self.rejections = {
+            "sum_too_high": 0,
+            "liquidity": 0,
+            "stale": 0,
+            "time_to_close": 0,
+            "edge_out_of_range": 0,
+            "price_violation": 0,
+            "missing_asks": 0,
+            "market_closed": 0,
+            "zero_contracts": 0,
+        }
+    
+    def get_summary(self) -> str:
+        """Get human-readable summary."""
+        if self.events_evaluated == 0:
+            return f"Scanned {self.total_events} events → 0 evaluated"
+        
+        # Find top rejection reasons
+        sorted_reasons = sorted(
+            self.rejections.items(),
+            key=lambda x: x[1],
+            reverse=True
+        )
+        top_reasons = [(k, v) for k, v in sorted_reasons if v > 0][:3]
+        
+        summary = f"Scanned {self.total_events} events, evaluated {self.events_evaluated} directions → {self.opportunities_flagged} flagged"
+        
+        if top_reasons:
+            reason_strs = []
+            for reason, count in top_reasons:
+                pct = (count / self.events_evaluated) * 100
+                reason_strs.append(f"{reason} ({count}, {pct:.0f}%)")
+            summary += f"; top rejects: {', '.join(reason_strs)}"
+        
+        return summary
+
+
 async def scan_v2_mapping(
     mapping_path: str,
-    target_size: float = 100.0,
+    target_contracts: int = 100,
     max_slippage_bps: float = 50.0,
     min_liquidity: float = 100.0,
 ):
     """
     Scan opportunities using v2 mapping format with full audit output.
     
+    MVP CONTRACTS-BASED API (LOCKED):
+    - Input: target_contracts (integer number of contracts per leg)
+    - All calculations are per-contract
+    - Fees compute on contracts × price
+    - Slippage returns avg buy price per contract
+    
     Args:
         mapping_path: Path to mapping.v2.yaml
-        target_size: Target position size in USD
+        target_contracts: Target number of contracts per leg (MVP sizing input)
         max_slippage_bps: Maximum allowed slippage in basis points
-        min_liquidity: Minimum required liquidity per leg
+        min_liquidity: Minimum required liquidity per leg (in contracts)
     """
     # Load config and mapping
     config = Config()
@@ -48,14 +97,17 @@ async def scan_v2_mapping(
     slippage_estimator = SlippageEstimator()
     
     mapping_config = load_mapping_v2(mapping_path)
+    scan_stats = ScanStats()
+    scan_stats.total_events = len(mapping_config.mappings)
+    
     print(f"\n{'='*80}")
-    print(f"AUDIT SCAN - v2 Mapping")
+    print(f"AUDIT SCAN - v2 Mapping (MVP CONTRACTS-BASED)")
     print(f"{'='*80}")
     print(f"Mapping file: {mapping_path}")
     print(f"Events: {len(mapping_config.mappings)}")
-    print(f"Target size: ${target_size:.2f}")
+    print(f"Target contracts: {target_contracts}")
     print(f"Max slippage: {max_slippage_bps} bps")
-    print(f"Min liquidity: ${min_liquidity:.2f}")
+    print(f"Min liquidity: {min_liquidity} contracts")
     print(f"{'='*80}\n")
     
     # Initialize adapters
@@ -217,57 +269,86 @@ async def scan_v2_mapping(
         ]
         
         for direction_name, leg1_market, leg1_book, leg2_market, leg2_book in directions:
+            scan_stats.events_evaluated += 1
+            
             print(f"\n{'-'*80}")
             print(f"DIRECTION: {direction_name}")
             print(f"{'-'*80}")
             
-            # Analyze depth and calculate executable prices
+            # MVP CONTRACTS-BASED DEPTH ANALYSIS
             try:
-                leg1_depth = analyze_depth(leg1_book, Money(target_size), "BUY", max_slippage_bps=int(max_slippage_bps))
-                leg2_depth = analyze_depth(leg2_book, Money(target_size), "BUY", max_slippage_bps=int(max_slippage_bps))
+                from arbscan.engine.pricing import analyze_depth_by_contracts
                 
-                if not leg1_depth.is_fully_fillable or not leg2_depth.is_fully_fillable:
+                leg1_depth = analyze_depth_by_contracts(leg1_book, target_contracts, "BUY", max_slippage_bps=int(max_slippage_bps))
+                leg2_depth = analyze_depth_by_contracts(leg2_book, target_contracts, "BUY", max_slippage_bps=int(max_slippage_bps))
+                
+                leg1_contracts = int(leg1_depth.shares_filled)
+                leg2_contracts = int(leg2_depth.shares_filled)
+                
+                if leg1_contracts < target_contracts or leg2_contracts < target_contracts:
+                    scan_stats.rejections["liquidity"] += 1
                     print(f"❌ Insufficient liquidity:")
-                    if not leg1_depth.is_fully_fillable:
-                        print(f"   Leg 1: Can only fill ${leg1_depth.max_feasible_size.amount:.2f} of ${target_size:.2f}")
-                    if not leg2_depth.is_fully_fillable:
-                        print(f"   Leg 2: Can only fill ${leg2_depth.max_feasible_size.amount:.2f} of ${target_size:.2f}")
+                    if leg1_contracts < target_contracts:
+                        print(f"   Leg 1: Can only fill {leg1_contracts} of {target_contracts} contracts")
+                    if leg2_contracts < target_contracts:
+                        print(f"   Leg 2: Can only fill {leg2_contracts} of {target_contracts} contracts")
                     continue
                 
                 leg1_exec = float(leg1_depth.avg_fill_price.amount)
                 leg2_exec = float(leg2_depth.avg_fill_price.amount)
                 
+                # Price normalization guard (MVP requirement)
+                if leg1_exec < 0 or leg1_exec > 1:
+                    scan_stats.rejections["price_violation"] += 1
+                    print(f"❌ Price normalization violation: leg1_exec={leg1_exec:.6f} must be in [0, 1]")
+                    continue
+                if leg2_exec < 0 or leg2_exec > 1:
+                    scan_stats.rejections["price_violation"] += 1
+                    print(f"❌ Price normalization violation: leg2_exec={leg2_exec:.6f} must be in [0, 1]")
+                    continue
+                
+            except ValueError as e:
+                if "normalization" in str(e):
+                    scan_stats.rejections["price_violation"] += 1
+                    print(f"❌ {e}")
+                    continue
+                raise
             except Exception as e:
                 print(f"❌ Failed to analyze depth: {e}")
                 continue
             
             print(f"\nLeg 1 ({leg1_market.platform.value} {leg1_market.outcome.value}):")
-            print(f"  Executable price: ${leg1_exec:.6f}")
+            print(f"  Executable price: ${leg1_exec:.6f} per contract")
             print(f"  Levels consumed: {leg1_depth.levels_consumed}")
             print(f"  Slippage cost: ${leg1_depth.slippage_cost.amount:.6f}")
-            print(f"  Target size: ${target_size:.2f}")
+            print(f"  Contracts: {target_contracts}")
+            print(f"  Notional: ${target_contracts * leg1_exec:.2f}")
             
             print(f"\nLeg 2 ({leg2_market.platform.value} {leg2_market.outcome.value}):")
-            print(f"  Executable price: ${leg2_exec:.6f}")
+            print(f"  Executable price: ${leg2_exec:.6f} per contract")
             print(f"  Levels consumed: {leg2_depth.levels_consumed}")
             print(f"  Slippage cost: ${leg2_depth.slippage_cost.amount:.6f}")
-            print(f"  Target size: ${target_size:.2f}")
+            print(f"  Contracts: {target_contracts}")
+            print(f"  Notional: ${target_contracts * leg2_exec:.2f}")
             
-            # Calculate fees
-            shares1 = target_size / leg1_exec if leg1_exec > 0 else 0
-            shares2 = target_size / leg2_exec if leg2_exec > 0 else 0
+            # MVP CONTRACTS-BASED FEE CALCULATION
+            # Fees compute on contracts × price (not notional dollars)
+            notional1 = target_contracts * leg1_exec
+            notional2 = target_contracts * leg2_exec
             
             fee1 = cost_calculator.calculate_trading_fee(
                 leg1_market.platform,
-                Money(target_size),
+                Money(notional1),
                 Money(Decimal(str(leg1_exec))),
-                is_maker=False
+                is_maker=False,
+                product_ticker=leg1_market.event_id
             )
             fee2 = cost_calculator.calculate_trading_fee(
                 leg2_market.platform,
-                Money(target_size),
+                Money(notional2),
                 Money(Decimal(str(leg2_exec))),
-                is_maker=False
+                is_maker=False,
+                product_ticker=leg2_market.event_id
             )
             
             total_fees = float(fee1.amount + fee2.amount)
@@ -282,6 +363,10 @@ async def scan_v2_mapping(
             edge_gross = 1.0 - (leg1_exec + leg2_exec)
             edge_net = 1.0 - total_cost
             
+            # Track sum too high
+            if leg1_exec + leg2_exec >= 1.0:
+                scan_stats.rejections["sum_too_high"] += 1
+            
             print(f"\nBreakdown:")
             print(f"  Leg 1 cost: ${leg1_exec:.6f}")
             print(f"  Leg 2 cost: ${leg2_exec:.6f}")
@@ -295,8 +380,10 @@ async def scan_v2_mapping(
             
             # Flag if in target range
             if 0.01 <= edge_net <= 0.05:
+                scan_stats.opportunities_flagged += 1
                 print(f"\n🚨 OPPORTUNITY FLAGGED (edge_net in [1%, 5%] range)")
             elif edge_net > 0:
+                scan_stats.rejections["edge_out_of_range"] += 1
                 print(f"\n✓ Positive edge (below threshold)")
             else:
                 print(f"\n✗ Negative edge (no opportunity)")
@@ -306,19 +393,37 @@ async def scan_v2_mapping(
     await kalshi_adapter.close()
     
     print(f"\n{'='*80}")
-    print("Audit scan complete")
+    print("SCAN COMPLETE")
+    print(f"{'='*80}")
+    print(f"\n{scan_stats.get_summary()}\n")
     print(f"{'='*80}\n")
 
 
 @click.command()
 @click.option("--mapping", required=True, help="Path to mapping.v2.yaml")
-@click.option("--target-size", default=100.0, help="Target position size in USD")
+@click.option("--target-contracts", default=100, help="Target number of contracts per leg (MVP sizing input)")
+@click.option("--target-size", default=None, type=float, help="[DEPRECATED] Use --target-contracts instead. If provided, converts to contracts at $0.50 reference price.")
 @click.option("--max-slippage-bps", default=50.0, help="Max slippage in basis points")
-@click.option("--min-liquidity", default=100.0, help="Min liquidity per leg")
-def main(mapping: str, target_size: float, max_slippage_bps: float, min_liquidity: float):
-    """Run manual audit scan with v2 mapping."""
+@click.option("--min-liquidity", default=100.0, help="Min liquidity per leg (in contracts)")
+def main(mapping: str, target_contracts: int, target_size: float | None, max_slippage_bps: float, min_liquidity: float):
+    """
+    Run manual audit scan with v2 mapping (MVP CONTRACTS-BASED).
+    
+    MVP SPEC: Everything uses contracts, not dollars.
+    - Input: target_contracts (integer)
+    - Fees compute on contracts × price
+    - Slippage returns avg buy price per contract
+    """
     setup_logging(level="INFO", json_logs=False)
-    asyncio.run(scan_v2_mapping(mapping, target_size, max_slippage_bps, min_liquidity))
+    
+    # Handle deprecated --target-size option
+    if target_size is not None:
+        print(f"⚠️  WARNING: --target-size is DEPRECATED. Use --target-contracts instead.")
+        print(f"    Converting ${target_size:.2f} to contracts at $0.50 reference price...")
+        target_contracts = int(target_size / 0.50)
+        print(f"    Using {target_contracts} contracts.\n")
+    
+    asyncio.run(scan_v2_mapping(mapping, target_contracts, max_slippage_bps, min_liquidity))
 
 
 if __name__ == "__main__":
