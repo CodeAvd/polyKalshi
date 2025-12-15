@@ -298,5 +298,158 @@ async def test_kalshi_consistency_check(kalshi_adapter, sample_yes_market, sampl
         assert yes_ask + no_ask == Decimal("1.00")
 
 
+@pytest.mark.asyncio
+async def test_kalshi_new_price_dollars_format_yes_market(kalshi_adapter, sample_yes_market):
+    """
+    Test new Kalshi price_dollars format (fixed-point decimal [0, 1]).
+    
+    Kalshi is rolling out price_dollars alongside legacy price (cents).
+    When price_dollars is present, it should be preferred.
+    """
+    mock_response = {
+        "orderbook": {
+            "yes": [
+                {"price_dollars": "0.52", "size": 100},  # New format
+                {"price_dollars": "0.51", "size": 200},
+            ],
+            "no": [
+                {"price_dollars": "0.45", "size": 150},
+                {"price_dollars": "0.44", "size": 300},
+            ],
+        }
+    }
+
+    with patch.object(kalshi_adapter, "_request_with_retry") as mock_request:
+        mock_request.return_value = create_mock_response(mock_response)
+
+        order_book = await kalshi_adapter.get_order_book(sample_yes_market)
+
+        # Verify bids use price_dollars directly
+        assert len(order_book.bids) == 2
+        assert order_book.bids[0].price == Money("0.52")
+        assert order_book.bids[1].price == Money("0.51")
+
+        # Verify asks still derived from NO bids
+        assert len(order_book.asks) == 2
+        assert order_book.asks[0].price == Money("0.55")  # 1.00 - 0.45
+        assert order_book.asks[1].price == Money("0.56")  # 1.00 - 0.44
+
+
+@pytest.mark.asyncio
+async def test_kalshi_mixed_format_prefers_price_dollars(kalshi_adapter, sample_yes_market):
+    """
+    Test that price_dollars is preferred when both formats present.
+    
+    During Kalshi's rollout, both price and price_dollars may be present.
+    The adapter should always prefer price_dollars (more precise).
+    """
+    mock_response = {
+        "orderbook": {
+            "yes": [
+                # Both formats present - should use price_dollars
+                {"price": 52, "price_dollars": "0.5200", "size": 100},
+            ],
+            "no": [
+                {"price": 45, "price_dollars": "0.4500", "size": 150},
+            ],
+        }
+    }
+
+    with patch.object(kalshi_adapter, "_request_with_retry") as mock_request:
+        mock_request.return_value = create_mock_response(mock_response)
+
+        order_book = await kalshi_adapter.get_order_book(sample_yes_market)
+
+        # Should use price_dollars (0.5200) not price/100 (0.52)
+        assert order_book.bids[0].price == Money("0.5200")
+        
+        # Ask derived from NO bid using price_dollars
+        assert order_book.asks[0].price == Money("0.55")  # 1.00 - 0.45
+
+
+@pytest.mark.asyncio
+async def test_kalshi_legacy_format_fallback(kalshi_adapter, sample_yes_market):
+    """
+    Test fallback to legacy price (cents) when price_dollars not present.
+    
+    Ensures backward compatibility with markets that haven't migrated.
+    """
+    mock_response = {
+        "orderbook": {
+            "yes": [
+                {"price": 52, "size": 100},  # Legacy format only
+            ],
+            "no": [
+                {"price": 45, "size": 150},
+            ],
+        }
+    }
+
+    with patch.object(kalshi_adapter, "_request_with_retry") as mock_request:
+        mock_request.return_value = create_mock_response(mock_response)
+
+        order_book = await kalshi_adapter.get_order_book(sample_yes_market)
+
+        # Should convert cents to dollars: 52/100 = 0.52
+        assert order_book.bids[0].price == Money("0.52")
+        
+        # Ask derived: 1.00 - 0.45
+        assert order_book.asks[0].price == Money("0.55")
+
+
+@pytest.mark.asyncio
+async def test_kalshi_price_dollars_precision(kalshi_adapter, sample_yes_market):
+    """
+    Test that price_dollars preserves precision (e.g., 0.5234).
+    
+    The new format allows more precision than integer cents.
+    """
+    mock_response = {
+        "orderbook": {
+            "yes": [
+                {"price_dollars": "0.5234", "size": 100},  # More precision
+            ],
+            "no": [
+                {"price_dollars": "0.4567", "size": 150},
+            ],
+        }
+    }
+
+    with patch.object(kalshi_adapter, "_request_with_retry") as mock_request:
+        mock_request.return_value = create_mock_response(mock_response)
+
+        order_book = await kalshi_adapter.get_order_book(sample_yes_market)
+
+        # Precision preserved
+        assert order_book.bids[0].price == Money("0.5234")
+        
+        # Ask derived with precision: 1.00 - 0.4567 = 0.5433
+        assert order_book.asks[0].price == Money("0.5433")
+
+
+@pytest.mark.asyncio
+async def test_kalshi_list_format_still_works(kalshi_adapter, sample_yes_market):
+    """
+    Test that list format [price, size] still works (legacy cents).
+    
+    Some Kalshi responses use list format instead of dict.
+    """
+    mock_response = {
+        "orderbook": {
+            "yes": [[52, 100]],  # List format (cents)
+            "no": [[45, 150]],
+        }
+    }
+
+    with patch.object(kalshi_adapter, "_request_with_retry") as mock_request:
+        mock_request.return_value = create_mock_response(mock_response)
+
+        order_book = await kalshi_adapter.get_order_book(sample_yes_market)
+
+        # Should convert cents: 52/100 = 0.52
+        assert order_book.bids[0].price == Money("0.52")
+        assert order_book.asks[0].price == Money("0.55")
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])

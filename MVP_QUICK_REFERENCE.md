@@ -15,25 +15,28 @@
 
 ---
 
-## 🔴 Critical: Kalshi Normalization (FIXED ✅)
+## 🔴 Critical: Kalshi Normalization (HARDENED ✅)
 
-**THE #1 BUG SOURCE**:
+**THE #1 BUG SOURCE** (NOW FUTURE-PROOF):
 
 ```python
-# ❌ WRONG (was doing this):
-price = Money(bid_data["price"])  # treats 52 cents as $52!
+# ✅ HARDENED (handles both formats):
+if "price_dollars" in data:
+    price = Decimal(data["price_dollars"])  # NEW: fixed-point [0,1]
+else:
+    price = Decimal(data["price"]) / 100    # LEGACY: cents [0,100]
 
-# ✅ CORRECT (now fixed):
-price_cents = Decimal(bid_data["price"])
-price_dollars = price_cents / 100  # 52 cents → $0.52
-price = Money(price_dollars)
-
-# ✅ Ask derivation:
+# ✅ Ask derivation (unchanged):
 ask(YES) = 1.00 - bid(NO)
 ask(NO) = 1.00 - bid(YES)
 ```
 
-**Status**: ✅ Fixed + 7 tests passing
+**Why Both Formats:**
+- Kalshi rolling out `price_dollars` (more precise: 0.5234)
+- Legacy `price` in cents (52 → $0.52)
+- Adapter prefers `price_dollars` if present
+
+**Status**: ✅ Hardened + 12 tests passing
 
 ---
 

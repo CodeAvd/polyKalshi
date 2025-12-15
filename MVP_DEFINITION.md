@@ -130,10 +130,25 @@ ask(YES) = 1.00 − bid(NO)
 ask(NO) = 1.00 − bid(YES)
 ```
 
-**Price Conversion:**
-- Kalshi prices are in **cents** [0, 100]
-- MUST convert to dollars: `price_dollars = price_cents / 100`
-- Example: `52 cents → $0.52`
+**Price Format Handling (Dual Format Support):**
+
+Kalshi is rolling out two price formats:
+1. **NEW**: `price_dollars` (fixed-point decimal in [0, 1])
+2. **LEGACY**: `price` (integer cents in [0, 100])
+
+**Parser must handle both with fallback:**
+
+```python
+if "price_dollars" in data:
+    price = Decimal(data["price_dollars"])  # Prefer new format
+else:
+    price = Decimal(data["price"]) / 100    # Fallback to legacy
+```
+
+**Why Both Formats:**
+- `price_dollars`: More precise (e.g., 0.5234)
+- `price`: Legacy integer cents (e.g., 52 → $0.52)
+- During rollout, both may be present → always prefer `price_dollars`
 
 **Complete Transformation Example:**
 

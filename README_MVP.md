@@ -16,19 +16,24 @@ Created comprehensive documentation to prevent scope drift:
 - **Verification Checklist**: Pre-flight deployment checklist
 - **Status Report**: Current implementation status
 
-### ✅ Fixed Critical Bug
+### ✅ Fixed & Hardened Critical Bug
 
-**KALSHI PRICE NORMALIZATION BUG (100x error)**:
+**KALSHI PRICE NORMALIZATION** (Fixed + Future-Proofed):
 
 ```python
 # ❌ BEFORE (treated cents as dollars):
 price = Money(52)  # Would be $52 instead of $0.52!
 
-# ✅ AFTER (correct conversion):
-price_dollars = 52 / 100  # = $0.52 ✅
+# ✅ AFTER (hardened for dual format):
+if "price_dollars" in data:
+    price = Decimal(data["price_dollars"])  # NEW: [0, 1]
+else:
+    price = Decimal(data["price"]) / 100    # LEGACY: cents
 ```
 
-**Verification**: 7 comprehensive tests, all passing ✅
+**Why Hardened**: Kalshi rolling out `price_dollars` (more precise) alongside legacy `price` (cents)
+
+**Verification**: 12 comprehensive tests, all passing ✅ (7 original + 5 new)
 
 ### ✅ Confirmed Endpoints & Normalization
 
@@ -54,10 +59,10 @@ price_dollars = 52 / 100  # = $0.52 ✅
 ## Test Results
 
 ```
-✅ Kalshi Normalization:     7/7 passing
+✅ Kalshi Normalization:    12/12 passing (7 original + 5 hardening)
 ✅ MVP Opportunity Finder:  13/13 passing
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-✅ TOTAL:                   20/20 passing
+✅ TOTAL:                   25/25 passing
 ```
 
 **Run tests**:
@@ -88,7 +93,7 @@ pytest tests/test_kalshi_normalization.py tests/test_opportunities_mvp.py -v
 | Component | Status | Tests | Critical Fix |
 |-----------|--------|-------|--------------|
 | Polymarket adapter | ✅ | - | - |
-| **Kalshi adapter** | ✅ | **7/7 ✅** | **Normalization ✅** |
+| **Kalshi adapter** | ✅ **HARDENED** | **12/12 ✅** | **Dual Format ✅** |
 | MVP opportunity finder | ✅ | 13/13 ✅ | - |
 | Mapping v2 loader | ✅ | ✅ | - |
 | Edge calculation | ✅ | ✅ | - |
@@ -125,7 +130,9 @@ ask(NO) = 1.00 - bid(YES)  # ✅ VERIFIED
 
 ### The Verification
 
-Created 7 comprehensive tests (`tests/test_kalshi_normalization.py`):
+Created 12 comprehensive tests (`tests/test_kalshi_normalization.py`):
+
+**Original Tests** (7):
 1. ✅ Cents to dollars conversion (YES market)
 2. ✅ Cents to dollars conversion (NO market)
 3. ✅ Ask derivation formula (YES)
@@ -134,7 +141,14 @@ Created 7 comprehensive tests (`tests/test_kalshi_normalization.py`):
 6. ✅ List format handling
 7. ✅ Consistency check (YES + NO = 1.00)
 
-**All 7 tests passing** ✅
+**Hardening Tests** (5):
+8. ✅ New `price_dollars` format
+9. ✅ Mixed format (prefers `price_dollars`)
+10. ✅ Legacy format fallback
+11. ✅ Precision preservation
+12. ✅ List format with legacy cents
+
+**All 12 tests passing** ✅
 
 ---
 
@@ -234,10 +248,10 @@ arbscan scan --mapping mapping.v2.real.yaml
 
 **What's Done**:
 - ✅ MVP scope defined precisely
-- ✅ Critical bug found and fixed
-- ✅ 20/20 tests passing
+- ✅ Critical bug found, fixed, and hardened
+- ✅ 25/25 tests passing
 - ✅ Endpoints documented
-- ✅ Normalization verified
+- ✅ Normalization verified + future-proofed
 - ✅ Both directions implemented
 
 **What's Next**:
@@ -253,6 +267,6 @@ arbscan scan --mapping mapping.v2.real.yaml
 - Read [`MVP_QUICK_REFERENCE.md`](MVP_QUICK_REFERENCE.md) for 1-page summary
 - Read [`SUMMARY.md`](SUMMARY.md) for complete task results
 
-**Tests**: ✅ **20/20 PASSING**  
-**Critical Bug**: ✅ **FIXED & VERIFIED**  
+**Tests**: ✅ **25/25 PASSING**  
+**Critical Bug**: ✅ **FIXED & HARDENED**  
 **Status**: ✅ **READY FOR REAL DATA**

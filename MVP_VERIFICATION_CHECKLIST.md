@@ -38,12 +38,14 @@ This checklist ensures the MVP scanner meets the exact specification before depl
 - [x] Market discovery: `GET https://trading-api.kalshi.com/trade-api/v2/markets`
 - [x] Order book: `GET https://trading-api.kalshi.com/trade-api/v2/markets/{ticker}/orderbook`
 
-**Critical Normalization** (FIXED):
-- [x] **Cents → Dollars**: `price_dollars = price_cents / 100`
+**Critical Normalization** (HARDENED):
+- [x] **Dual format support**: Prefers `price_dollars` if present, else `price / 100`
+- [x] **NEW format**: `price_dollars` (fixed-point decimal [0, 1])
+- [x] **LEGACY format**: `price` (integer cents [0, 100])
 - [x] **Ask derivation for YES**: `ask(YES) = 1.00 - bid(NO)`
 - [x] **Ask derivation for NO**: `ask(NO) = 1.00 - bid(YES)`
 
-**Test Coverage**:
+**Test Coverage** (12 tests):
 - [x] `test_kalshi_cents_to_dollars_conversion_yes_market` ✅
 - [x] `test_kalshi_cents_to_dollars_conversion_no_market` ✅
 - [x] `test_kalshi_ask_derivation_formula_yes` ✅
@@ -51,8 +53,13 @@ This checklist ensures the MVP scanner meets the exact specification before depl
 - [x] `test_kalshi_prices_in_valid_range` ✅
 - [x] `test_kalshi_list_format_prices` ✅
 - [x] `test_kalshi_consistency_check` ✅
+- [x] `test_kalshi_new_price_dollars_format_yes_market` ✅ NEW
+- [x] `test_kalshi_mixed_format_prefers_price_dollars` ✅ NEW
+- [x] `test_kalshi_legacy_format_fallback` ✅ NEW
+- [x] `test_kalshi_price_dollars_precision` ✅ NEW
+- [x] `test_kalshi_list_format_still_works` ✅ NEW
 
-**Code**: `arbscan/adapters/kalshi.py` (lines 217-280)
+**Code**: `arbscan/adapters/kalshi.py` (lines 194-292)
 
 ---
 
