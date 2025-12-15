@@ -7,6 +7,7 @@ from pathlib import Path
 import click
 
 from arbscan.adapters.base import PlatformAdapter
+from arbscan.adapters.kalshi import KalshiAdapter
 from arbscan.adapters.mock import MockAdapter
 from arbscan.adapters.polymarket import PolymarketAdapter
 from arbscan.config import Config
@@ -15,6 +16,7 @@ from arbscan.engine.costs import CostCalculator
 from arbscan.engine.opportunities import OpportunityFinder
 from arbscan.engine.slippage import SlippageEstimator
 from arbscan.matching import MappingLoadError, load_mapping, mapping_to_dict
+from arbscan.matching.loader_v2 import load_mapping_v2
 from arbscan.matching.manual_map import ManualMatcher
 from arbscan.observability.log import get_logger, setup_logging
 from arbscan.storage.db import Database
@@ -156,6 +158,10 @@ async def _scan(
             adapter = PolymarketAdapter(platform=platform)
             adapters.append(adapter)
             logger.info("adapter_initialized", platform=platform.value, type="polymarket")
+        elif platform == Platform.KALSHI:
+            adapter = KalshiAdapter(platform=platform)
+            adapters.append(adapter)
+            logger.info("adapter_initialized", platform=platform.value, type="kalshi")
 
     if not adapters:
         logger.error("no_adapters_enabled")
@@ -169,16 +175,36 @@ async def _scan(
         logger.info("markets_fetched", platform=adapter.platform.value, count=len(markets))
 
     # Match markets
+    use_v2_loader = False
     if mapping_path:
+        # Detect if using v2 schema by checking file content
+        try:
+            import yaml
+            from pathlib import Path
+            
+            with open(Path(mapping_path)) as f:
+                data = yaml.safe_load(f)
+                if data and data.get("version") == "2.0":
+                    use_v2_loader = True
+        except Exception:
+            pass  # Fall back to v1 loader
+        
         # Load and validate mapping file
         try:
-            mapping_config = load_mapping(mapping_path)
-            event_mapping = mapping_to_dict(mapping_config)
-            logger.info(
-                "mapping_file_loaded",
-                path=mapping_path,
-                events=len(mapping_config.mappings),
-            )
+            if use_v2_loader:
+                logger.info("using_v2_loader", path=mapping_path)
+                # V2 loader not yet integrated with matcher - TODO
+                # For now, fall back to v1
+                click.echo("V2 mapping detected but not yet fully integrated. Use v1 for now.", err=True)
+                return
+            else:
+                mapping_config = load_mapping(mapping_path)
+                event_mapping = mapping_to_dict(mapping_config)
+                logger.info(
+                    "mapping_file_loaded",
+                    path=mapping_path,
+                    events=len(mapping_config.mappings),
+                )
         except MappingLoadError as e:
             logger.error("mapping_load_failed", error=str(e))
             click.echo(f"Error loading mapping file: {e}", err=True)
@@ -428,6 +454,9 @@ def venues(config: str | None) -> None:
                 adapters.append(adapter)
             elif platform == Platform.POLYMARKET:
                 adapter = PolymarketAdapter(platform=platform)
+                adapters.append(adapter)
+            elif platform == Platform.KALSHI:
+                adapter = KalshiAdapter(platform=platform)
                 adapters.append(adapter)
 
         click.echo("\nVenue Health Check:\n")

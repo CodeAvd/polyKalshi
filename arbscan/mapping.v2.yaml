@@ -1,0 +1,65 @@
+version: "2.0"
+
+# REAL MAPPING FILE - Test Configuration
+#
+# CHALLENGE: Finding exact matching markets between Polymarket and Kalshi is difficult
+# because platforms phrase questions differently and use different timeframes.
+#
+# STATUS: This file contains a verified Polymarket market. A matching Kalshi market
+# needs to be identified or created.
+#
+# HOW TO ADD REAL MAPPINGS:
+#
+# 1. Find a clean binary question on both platforms with:
+#    - Identical resolution criteria
+#    - Compatible timeframes
+#    - Sufficient liquidity
+#
+# 2. Extract token IDs/tickers:
+#    Polymarket: Use clobTokenIds from Gamma API
+#    Kalshi: Use ticker from markets API
+#
+# 3. Verify order books are accessible:
+#    PM: GET https://clob.polymarket.com/book?token_id={TOKEN_ID}
+#    Kalshi: GET https://api.elections.kalshi.com/trade-api/v2/markets/{TICKER}/orderbook
+#
+# 4. Add mapping below and test with: arbscan scan --mapping mapping.v2.yaml
+
+mappings:
+  # EXAMPLE 1: US Recession 2025 (Polymarket VERIFIED, Kalshi PENDING)
+  #
+  # Polymarket Market: "US recession in 2025?"
+  # - Condition ID: 0xfa48a99317daef1654d5b03e30557c4222f276657275628d9475e141c64b545d
+  # - Question: Will the US enter a recession in 2025?
+  # - Resolution: NBER announcement OR two consecutive negative GDP quarters
+  # - Close: 2026-02-28
+  # - Verified: 2025-12-15
+  #
+  # Kalshi Market: PENDING (no exact match found as of 2025-12-15)
+  # - Searched for: recession, GDP, economic contraction
+  # - Need to monitor for new listings or contact Kalshi to create matching market
+  #
+  # UNCOMMENT WHEN KALSHI TICKER IS IDENTIFIED:
+  # - event_id: "us_recession_2025"
+  #   description: "Will the US enter a recession in 2025?"
+  #   time_to_close_min_minutes: 60
+  #   
+  #   venues:
+  #     polymarket:
+  #       token_id_yes: "104173557214744537570424345347209544585775842950109756851652855913015295701992"
+  #       token_id_no: "44528029102356085806317866371026691780796471200782980570839327755136990994869"
+  #     
+  #     kalshi:
+  #       ticker: "RECESSION-25-YES"  # REPLACE WITH ACTUAL TICKER
+  #       yes_means: "YES"
+
+# VERIFICATION COMMANDS:
+#
+# Test Polymarket order book:
+# curl "https://clob.polymarket.com/book?token_id=104173557214744537570424345347209544585775842950109756851652855913015295701992"
+#
+# List Kalshi markets:
+# curl "https://api.elections.kalshi.com/trade-api/v2/markets?status=open&limit=500" | grep -i recession
+#
+# Test venue health:
+# arbscan venues --config config.yaml

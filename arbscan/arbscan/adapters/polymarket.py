@@ -127,44 +127,74 @@ class PolymarketAdapter(PlatformAdapter):
             for market_data in data:
                 try:
                     # Parse market data
-                    condition_id = market_data.get("condition_id")
+                    condition_id = market_data.get("conditionId") or market_data.get("condition_id")
                     question = market_data.get("question", "Unknown")
-                    tokens = market_data.get("tokens", [])
-
-                    # Polymarket has multiple outcome tokens
-                    for token in tokens:
-                        token_id = token.get("token_id")
-                        outcome_str = token.get("outcome", "YES")
-
-                        # Map to our Outcome enum
-                        try:
-                            outcome = Outcome(outcome_str.upper())
-                        except ValueError:
-                            outcome = Outcome.YES  # Default
-
-                        # Parse close time
-                        end_date_iso = market_data.get("end_date_iso")
-                        if end_date_iso:
-                            close_time = datetime.fromisoformat(
-                                end_date_iso.replace("Z", "+00:00")
-                            )
-                        else:
-                            # Default to far future
-                            close_time = datetime(2099, 1, 1, tzinfo=UTC)
-
-                        market = Market(
-                            platform=self.platform,
-                            market_id=token_id,  # Use token_id as market_id
-                            event_id=condition_id or token_id,
+                    
+                    # NEW API FORMAT: clobTokenIds is a JSON string array
+                    # Format: ["YES_TOKEN_ID", "NO_TOKEN_ID"]
+                    clob_token_ids_str = market_data.get("clobTokenIds", "[]")
+                    try:
+                        import json as json_lib
+                        token_ids = json_lib.loads(clob_token_ids_str)
+                    except Exception:
+                        token_ids = []
+                    
+                    # Skip if we don't have exactly 2 tokens (YES/NO)
+                    if len(token_ids) != 2:
+                        logger.debug(
+                            "market_skipped_invalid_tokens",
                             question=question,
-                            outcome=outcome,
-                            min_tick=Decimal("0.01"),  # Polymarket uses 1 cent ticks
-                            close_time=close_time,
-                            volume_24h=Money(
-                                market_data.get("volume_24hr", 0)
-                            ),
+                            token_count=len(token_ids),
                         )
-                        markets.append(market)
+                        continue
+                    
+                    # Parse outcomes - typically ["Yes", "No"] format
+                    outcomes_str = market_data.get("outcomes", "[]")
+                    try:
+                        import json as json_lib
+                        outcome_labels = json_lib.loads(outcomes_str)
+                    except Exception:
+                        outcome_labels = ["Yes", "No"]  # Default
+
+                    # Parse close time
+                    end_date_iso = market_data.get("endDate") or market_data.get("end_date_iso")
+                    if end_date_iso:
+                        close_time = datetime.fromisoformat(
+                            end_date_iso.replace("Z", "+00:00")
+                        )
+                    else:
+                        # Default to far future
+                        close_time = datetime(2099, 1, 1, tzinfo=UTC)
+
+                    # Create YES market
+                    market_yes = Market(
+                        platform=self.platform,
+                        market_id=token_ids[0],  # YES token ID
+                        event_id=condition_id or token_ids[0],
+                        question=question,
+                        outcome=Outcome.YES,
+                        min_tick=Decimal("0.01"),  # Polymarket uses 1 cent ticks
+                        close_time=close_time,
+                        volume_24h=Money(
+                            market_data.get("volume24hr", 0)
+                        ),
+                    )
+                    markets.append(market_yes)
+                    
+                    # Create NO market
+                    market_no = Market(
+                        platform=self.platform,
+                        market_id=token_ids[1],  # NO token ID
+                        event_id=condition_id or token_ids[0],
+                        question=question,
+                        outcome=Outcome.NO,
+                        min_tick=Decimal("0.01"),
+                        close_time=close_time,
+                        volume_24h=Money(
+                            market_data.get("volume24hr", 0)
+                        ),
+                    )
+                    markets.append(market_no)
 
                 except Exception as e:
                     logger.warning(
