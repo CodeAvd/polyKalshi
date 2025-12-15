@@ -191,6 +191,33 @@ class KalshiAdapter(PlatformAdapter):
             logger.error("kalshi_fetch_failed", error=str(e), exc_info=True)
             return []
 
+    def _parse_kalshi_price(self, data: dict | list) -> Decimal:
+        """
+        Parse Kalshi price with fallback for legacy and new formats.
+        
+        Kalshi is rolling out two formats:
+        1. NEW: price_dollars (fixed-point decimal in dollars [0, 1])
+        2. LEGACY: price (integer cents [0, 100])
+        
+        Args:
+            data: Dict with price_dollars/price or list [price, size]
+        
+        Returns:
+            Price in dollars [0, 1]
+        """
+        if isinstance(data, dict):
+            # Prefer new format (price_dollars) if present
+            if "price_dollars" in data:
+                return Decimal(str(data["price_dollars"]))
+            
+            # Fallback to legacy format (price in cents)
+            price_cents = Decimal(str(data.get("price", 0)))
+            return price_cents / Decimal("100")
+        else:
+            # List format: [price, size] (legacy cents)
+            price_cents = Decimal(str(data[0]))
+            return price_cents / Decimal("100")
+
     async def get_order_book(self, market: Market) -> OrderBook:
         """
         Fetch order book for a specific market.
@@ -215,69 +242,79 @@ class KalshiAdapter(PlatformAdapter):
             orderbook_data = data.get("orderbook", {})
 
             # Kalshi returns separate YES and NO order books
-            # We need to get the correct side based on our market's outcome
+            # CRITICAL: Kalshi supports two price formats:
+            #   - NEW: price_dollars (fixed-point decimal [0, 1])
+            #   - LEGACY: price (integer cents [0, 100])
+            # We prefer price_dollars if present, else convert price/100
             if market.outcome == Outcome.YES:
                 yes_data = orderbook_data.get("yes", [])
                 no_data = orderbook_data.get("no", [])
 
                 # For YES market:
                 # - Bids are YES bids (people buying YES)
-                # - Asks are YES asks (people selling YES = offering to sell YES)
+                # - Asks derived from NO bids: ask(YES) = 1 - bid(NO)
                 bids: list[Order] = []
                 for bid_data in yes_data:
-                    # bid_data typically has format [price, size]
+                    price_dollars = self._parse_kalshi_price(bid_data)
+                    
+                    # Parse size
                     if isinstance(bid_data, dict):
-                        price = Money(Decimal(str(bid_data.get("price", 0))))
                         size = Money(Decimal(str(bid_data.get("size", 0))))
                     else:
-                        # Sometimes it's a list [price, size]
-                        price = Money(Decimal(str(bid_data[0])))
                         size = Money(Decimal(str(bid_data[1])))
-                    bids.append(Order(price=price, size=size))
+                    
+                    bids.append(Order(price=Money(price_dollars), size=size))
 
                 asks: list[Order] = []
-                # Kalshi might provide asks for YES explicitly, or we derive from NO bids
-                # For now, assume Kalshi provides explicit asks
-                # (If not available, asks can be derived: ask_yes = 1 - bid_no)
+                # Kalshi returns bids only. Derive YES asks from NO bids.
+                # Formula: ask(YES) = 1.00 - bid(NO)
                 for ask_data in no_data:
+                    no_bid_dollars = self._parse_kalshi_price(ask_data)
+                    
+                    # Parse size
                     if isinstance(ask_data, dict):
-                        no_bid_price = Decimal(str(ask_data.get("price", 0)))
                         size = Money(Decimal(str(ask_data.get("size", 0))))
                     else:
-                        no_bid_price = Decimal(str(ask_data[0]))
                         size = Money(Decimal(str(ask_data[1])))
-                    # YES ask = 1 - NO bid
-                    yes_ask_price = Money(Decimal("1.00") - no_bid_price)
-                    asks.append(Order(price=yes_ask_price, size=size))
+                    
+                    # Derive YES ask from NO bid
+                    yes_ask_dollars = Decimal("1.00") - no_bid_dollars
+                    asks.append(Order(price=Money(yes_ask_dollars), size=size))
 
             else:  # Outcome.NO
                 # For NO market:
                 # - Bids are NO bids (people buying NO)
-                # - Asks are NO asks (people selling NO)
+                # - Asks derived from YES bids: ask(NO) = 1 - bid(YES)
                 no_data = orderbook_data.get("no", [])
                 yes_data = orderbook_data.get("yes", [])
 
                 bids: list[Order] = []
                 for bid_data in no_data:
+                    price_dollars = self._parse_kalshi_price(bid_data)
+                    
+                    # Parse size
                     if isinstance(bid_data, dict):
-                        price = Money(Decimal(str(bid_data.get("price", 0))))
                         size = Money(Decimal(str(bid_data.get("size", 0))))
                     else:
-                        price = Money(Decimal(str(bid_data[0])))
                         size = Money(Decimal(str(bid_data[1])))
-                    bids.append(Order(price=price, size=size))
+                    
+                    bids.append(Order(price=Money(price_dollars), size=size))
 
                 asks: list[Order] = []
-                # NO asks derived from YES bids: ask_no = 1 - bid_yes
+                # Kalshi returns bids only. Derive NO asks from YES bids.
+                # Formula: ask(NO) = 1.00 - bid(YES)
                 for ask_data in yes_data:
+                    yes_bid_dollars = self._parse_kalshi_price(ask_data)
+                    
+                    # Parse size
                     if isinstance(ask_data, dict):
-                        yes_bid_price = Decimal(str(ask_data.get("price", 0)))
                         size = Money(Decimal(str(ask_data.get("size", 0))))
                     else:
-                        yes_bid_price = Decimal(str(ask_data[0]))
                         size = Money(Decimal(str(ask_data[1])))
-                    no_ask_price = Money(Decimal("1.00") - yes_bid_price)
-                    asks.append(Order(price=no_ask_price, size=size))
+                    
+                    # Derive NO ask from YES bid
+                    no_ask_dollars = Decimal("1.00") - yes_bid_dollars
+                    asks.append(Order(price=Money(no_ask_dollars), size=size))
 
             # Sort (bids high to low, asks low to high)
             bids.sort(key=lambda x: x.price.amount, reverse=True)
