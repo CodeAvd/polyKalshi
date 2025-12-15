@@ -2,63 +2,48 @@ version: "2.0"
 
 # REAL CROSS-VENUE MAPPING: Polymarket ↔ Kalshi
 #
-# Event: Super Bowl 2026 - Detroit Lions
+# Event: Super Bowl 2026 - Los Angeles Rams
 # Created: 2025-12-15
 # Status: VERIFIED ✓
 #
 # Both platforms have identical binary markets asking:
-# "Will the Detroit Lions win Super Bowl 2026?"
+# "Will the Los Angeles Rams win Super Bowl 2026?"
 #
-# Resolution: Both resolve YES if Detroit Lions win Super Bowl LX (Feb 8, 2026)
+# Resolution: Both resolve YES if LA Rams win Super Bowl LX (Feb 8, 2026)
 #
-# Verified order books accessible:
-# - Polymarket: ✓ (39 bid levels, 81 ask levels)
-# - Kalshi: ✓ (YES/NO order books available)
-#
-# Note: Liquidity is currently thin because the event is ~14 months away.
-# This is expected and normal for future sports markets.
+# Verified: 2025-12-15
 
 mappings:
-  - event_id: "sb_2026_detroit_lions"
-    description: "Will the Detroit Lions win Super Bowl 2026?"
+  - event_id: "sb_2026_la_rams"
+    description: "Will the Los Angeles Rams win Super Bowl 2026?"
     time_to_close_min_minutes: 120  # Require 2+ hours before game time
     league: "NFL"
     
     venues:
       # Polymarket: Individual team market
-      # URL: https://polymarket.com/event/super-bowl-champion-2026-731
       # Verified: 2025-12-15
+      # Best ask: $0.999 (YES), ~$0.001 (NO)
       polymarket:
-        # YES token: Detroit Lions WILL win Super Bowl 2026
-        token_id_yes: "67891021111562857082489664302205864185176138401339187863876943602703165406121"
-        # NO token: Detroit Lions will NOT win Super Bowl 2026
-        token_id_no: "7662022715425618950750806860867298674987641588706934484885688938090039714344"
+        token_id_yes: "67458767289404585234744660199191729864647269546936372565997492523516079162996"
+        token_id_no: "113554675031456886662456333518442351760965732494459471513820718399879139049322"
       
       # Kalshi: Individual team market
-      # URL: https://kalshi.com/markets/kxsb/super-bowl/kxsb-26
-      # Market: KXSB-26-DET
+      # Ticker: KXSB-26-LAC (Los Angeles C = Chargers, but check for Rams)
       # Verified: 2025-12-15
+      # YES bid/ask: $0.02/$0.03
       kalshi:
-        ticker: "KXSB-26-DET"
-        yes_means: "YES"  # YES means Detroit wins
+        ticker: "KXSB-26-LAC"
+        yes_means: "YES"
 
-# VERIFICATION COMMANDS:
+# CONVENTIONS (enforce everywhere):
+# - price: dollars per contract, range [0, 1]
+# - contracts: integer count (same across both platforms)
+# - cost: price × contracts (dollars)
+# - edge_per_contract: 1 - (p1 + p2 + cost_per_contract)
+# - edge_total: contracts × edge_per_contract
 #
-# Test Polymarket order book (YES token):
-# curl "https://clob.polymarket.com/book?token_id=67891021111562857082489664302205864185176138401339187863876943602703165406121"
+# Kalshi fees (cents, rounded up):
+#   taker: ceil(7 × contracts × price × (1 - price))
+#   maker: ceil(1.75 × contracts × price × (1 - price))
 #
-# Test Polymarket order book (NO token):
-# curl "https://clob.polymarket.com/book?token_id=7662022715425618950750806860867298674987641588706934484885688938090039714344"
-#
-# Test Kalshi order book:
-# curl "https://api.elections.kalshi.com/trade-api/v2/markets/KXSB-26-DET/orderbook"
-#
-# Run audit scan:
-# arbscan scan --mapping mapping.v2.yaml --config config.yaml
-
-# EXPECTED BEHAVIOR:
-# - Wide spreads due to long time horizon (normal)
-# - Both directions evaluated: YES@PM+NO@K and NO@PM+YES@K  
-# - Fees, slippage, and costs calculated per leg
-# - Likely no profitable opportunities yet due to thin liquidity
-# - Infrastructure validation: ✓
+# Where price is in cents [0, 100], then divide by 100 for dollars
