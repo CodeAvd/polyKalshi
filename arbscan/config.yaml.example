@@ -1,0 +1,49 @@
+# Arbitrage Scanner Configuration
+
+# Enabled platforms
+platforms:
+  - mock_a
+  - mock_b
+  # - polymarket
+  # - kalshi
+
+# Trading fees per platform (as decimal, e.g., 0.001 = 0.1%)
+fees:
+  mock_a:
+    maker: 0.001  # 0.1% maker fee
+    taker: 0.002  # 0.2% taker fee
+  mock_b:
+    maker: 0.0015  # 0.15% maker fee
+    taker: 0.0025  # 0.25% taker fee
+  polymarket:
+    maker: 0.00
+    taker: 0.02  # 2% on Polymarket
+  kalshi:
+    maker: 0.00
+    taker: 0.07  # 7% on Kalshi
+
+# Manual event mapping (event_id -> list of market_ids)
+# This maps "the same event" across different platforms
+event_mapping:
+  event_0:
+    - mock_a_market_0
+    - mock_b_market_0
+  event_1:
+    - mock_a_market_2
+    - mock_b_market_2
+  event_2:
+    - mock_a_market_4
+    - mock_b_market_4
+  event_3:
+    - mock_a_market_6
+    - mock_b_market_6
+  event_4:
+    - mock_a_market_8
+    - mock_b_market_8
+
+# Risk controls (future)
+risk:
+  max_position_size: 10000  # Max $ per position
+  max_exposure_per_event: 5000  # Max $ exposure per event
+  max_exposure_per_platform: 20000  # Max $ exposure per platform
+  min_time_to_close: 3600  # Min seconds before market closes
