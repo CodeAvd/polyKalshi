@@ -120,7 +120,7 @@ class KalshiAdapter(PlatformAdapter):
             response = await self._request_with_retry(
                 "GET",
                 f"{self.BASE_URL}/markets",
-                params={"status": "open", "limit": 100},
+                params={"status": "open", "limit": 500},
             )
 
             data = response.json()

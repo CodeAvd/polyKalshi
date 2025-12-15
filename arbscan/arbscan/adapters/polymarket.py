@@ -118,7 +118,7 @@ class PolymarketAdapter(PlatformAdapter):
             response = await self._request_with_retry(
                 "GET",
                 f"{self.GAMMA_API}/markets",
-                params={"closed": "false", "limit": 100},
+                params={"closed": "false", "limit": 500},
             )
 
             data = response.json()
