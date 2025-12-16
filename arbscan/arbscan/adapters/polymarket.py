@@ -7,7 +7,7 @@ from decimal import Decimal
 import httpx
 
 from arbscan.adapters.base import PlatformAdapter
-from arbscan.domain.models import Market, Order, OrderBook, Outcome, Platform
+from arbscan.domain.models import Contracts, Market, Order, OrderBook, Outcome, Platform
 from arbscan.domain.money import Money
 from arbscan.observability.log import get_logger
 
@@ -233,17 +233,19 @@ class PolymarketAdapter(PlatformAdapter):
             data = response.json()
 
             # Parse bids (buy orders)
+            # NOTE: Polymarket API returns size as NUMBER OF CONTRACTS
             bids: list[Order] = []
             for bid_data in data.get("bids", []):
                 price = Money(Decimal(bid_data.get("price", "0")))
-                size = Money(Decimal(bid_data.get("size", "0")))
+                size = Contracts(Decimal(bid_data.get("size", "0")))
                 bids.append(Order(price=price, size=size))
 
             # Parse asks (sell orders)
+            # NOTE: Polymarket API returns size as NUMBER OF CONTRACTS
             asks: list[Order] = []
             for ask_data in data.get("asks", []):
                 price = Money(Decimal(ask_data.get("price", "0")))
-                size = Money(Decimal(ask_data.get("size", "0")))
+                size = Contracts(Decimal(ask_data.get("size", "0")))
                 asks.append(Order(price=price, size=size))
 
             # Sort (bids high to low, asks low to high)
@@ -315,17 +317,19 @@ class PolymarketAdapter(PlatformAdapter):
                 market = markets_by_token_id[token_id]
 
                 # Parse bids
+                # NOTE: Polymarket API returns size as NUMBER OF CONTRACTS
                 bids: list[Order] = []
                 for bid_data in book_data.get("bids", []):
                     price = Money(Decimal(bid_data.get("price", "0")))
-                    size = Money(Decimal(bid_data.get("size", "0")))
+                    size = Contracts(Decimal(bid_data.get("size", "0")))
                     bids.append(Order(price=price, size=size))
 
                 # Parse asks
+                # NOTE: Polymarket API returns size as NUMBER OF CONTRACTS
                 asks: list[Order] = []
                 for ask_data in book_data.get("asks", []):
                     price = Money(Decimal(ask_data.get("price", "0")))
-                    size = Money(Decimal(ask_data.get("size", "0")))
+                    size = Contracts(Decimal(ask_data.get("size", "0")))
                     asks.append(Order(price=price, size=size))
 
                 # Sort

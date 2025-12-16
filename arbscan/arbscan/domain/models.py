@@ -49,20 +49,76 @@ class Market:
 
 
 @dataclass
+class Contracts:
+    """
+    Quantity type for contracts/shares.
+    
+    Represents number of contracts (shares) available in an order book.
+    This is distinct from Money (notional dollars).
+    """
+    amount: Decimal
+
+    def __add__(self, other: "Contracts") -> "Contracts":
+        return Contracts(self.amount + other.amount)
+
+    def __sub__(self, other: "Contracts") -> "Contracts":
+        return Contracts(self.amount - other.amount)
+
+    def __mul__(self, scalar: Decimal | int) -> "Contracts":
+        return Contracts(self.amount * Decimal(scalar))
+
+    def __truediv__(self, scalar: Decimal | int) -> "Contracts":
+        return Contracts(self.amount / Decimal(scalar))
+
+    def __lt__(self, other: "Contracts") -> bool:
+        return self.amount < other.amount
+
+    def __le__(self, other: "Contracts") -> bool:
+        return self.amount <= other.amount
+
+    def __gt__(self, other: "Contracts") -> bool:
+        return self.amount > other.amount
+
+    def __ge__(self, other: "Contracts") -> bool:
+        return self.amount >= other.amount
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, Contracts):
+            return False
+        return self.amount == other.amount
+
+    def __str__(self) -> str:
+        return f"{self.amount}"
+
+    def __repr__(self) -> str:
+        return f"Contracts({self.amount})"
+
+
+@dataclass
 class Order:
     """
     A single order in an order book.
+    
+    CRITICAL UNITS SPECIFICATION:
+    - price: Money in range [0, 1] representing price per contract
+    - size: Contracts (number of shares/contracts available)
+    
+    Both Polymarket and Kalshi APIs return size as NUMBER OF CONTRACTS,
+    not notional dollars. This was verified via API testing (see verify_orderbook_units.py).
     """
 
-    price: Money  # Price per share (e.g., $0.65 per YES share)
-    size: Money  # Total dollar amount available at this price
+    price: Money  # Price per contract in range [0, 1] (e.g., $0.65 per YES share)
+    size: Contracts  # Number of contracts/shares available at this price
 
     @property
     def shares(self) -> Decimal:
-        """Number of shares available (size / price)."""
-        if self.price.amount == 0:
-            return Decimal("0")
-        return self.size.amount / self.price.amount
+        """Number of shares available (direct access to size)."""
+        return self.size.amount
+    
+    @property
+    def notional(self) -> Money:
+        """Total notional dollar value (contracts × price)."""
+        return Money(self.size.amount * self.price.amount)
 
 
 @dataclass

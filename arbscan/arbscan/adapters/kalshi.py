@@ -7,7 +7,7 @@ from decimal import Decimal
 import httpx
 
 from arbscan.adapters.base import PlatformAdapter
-from arbscan.domain.models import Market, Order, OrderBook, Outcome, Platform
+from arbscan.domain.models import Contracts, Market, Order, OrderBook, Outcome, Platform
 from arbscan.domain.money import Money
 from arbscan.observability.log import get_logger
 
@@ -253,15 +253,16 @@ class KalshiAdapter(PlatformAdapter):
                 # For YES market:
                 # - Bids are YES bids (people buying YES)
                 # - Asks derived from NO bids: ask(YES) = 1 - bid(NO)
+                # NOTE: Kalshi API returns size as NUMBER OF CONTRACTS (confirmed by docs)
                 bids: list[Order] = []
                 for bid_data in yes_data:
                     price_dollars = self._parse_kalshi_price(bid_data)
                     
-                    # Parse size
+                    # Parse size (number of contracts)
                     if isinstance(bid_data, dict):
-                        size = Money(Decimal(str(bid_data.get("size", 0))))
+                        size = Contracts(Decimal(str(bid_data.get("size", 0))))
                     else:
-                        size = Money(Decimal(str(bid_data[1])))
+                        size = Contracts(Decimal(str(bid_data[1])))
                     
                     bids.append(Order(price=Money(price_dollars), size=size))
 
@@ -271,11 +272,11 @@ class KalshiAdapter(PlatformAdapter):
                 for ask_data in no_data:
                     no_bid_dollars = self._parse_kalshi_price(ask_data)
                     
-                    # Parse size
+                    # Parse size (number of contracts)
                     if isinstance(ask_data, dict):
-                        size = Money(Decimal(str(ask_data.get("size", 0))))
+                        size = Contracts(Decimal(str(ask_data.get("size", 0))))
                     else:
-                        size = Money(Decimal(str(ask_data[1])))
+                        size = Contracts(Decimal(str(ask_data[1])))
                     
                     # Derive YES ask from NO bid
                     yes_ask_dollars = Decimal("1.00") - no_bid_dollars
@@ -285,6 +286,7 @@ class KalshiAdapter(PlatformAdapter):
                 # For NO market:
                 # - Bids are NO bids (people buying NO)
                 # - Asks derived from YES bids: ask(NO) = 1 - bid(YES)
+                # NOTE: Kalshi API returns size as NUMBER OF CONTRACTS (confirmed by docs)
                 no_data = orderbook_data.get("no", [])
                 yes_data = orderbook_data.get("yes", [])
 
@@ -292,11 +294,11 @@ class KalshiAdapter(PlatformAdapter):
                 for bid_data in no_data:
                     price_dollars = self._parse_kalshi_price(bid_data)
                     
-                    # Parse size
+                    # Parse size (number of contracts)
                     if isinstance(bid_data, dict):
-                        size = Money(Decimal(str(bid_data.get("size", 0))))
+                        size = Contracts(Decimal(str(bid_data.get("size", 0))))
                     else:
-                        size = Money(Decimal(str(bid_data[1])))
+                        size = Contracts(Decimal(str(bid_data[1])))
                     
                     bids.append(Order(price=Money(price_dollars), size=size))
 
@@ -306,11 +308,11 @@ class KalshiAdapter(PlatformAdapter):
                 for ask_data in yes_data:
                     yes_bid_dollars = self._parse_kalshi_price(ask_data)
                     
-                    # Parse size
+                    # Parse size (number of contracts)
                     if isinstance(ask_data, dict):
-                        size = Money(Decimal(str(ask_data.get("size", 0))))
+                        size = Contracts(Decimal(str(ask_data.get("size", 0))))
                     else:
-                        size = Money(Decimal(str(ask_data[1])))
+                        size = Contracts(Decimal(str(ask_data[1])))
                     
                     # Derive NO ask from YES bid
                     no_ask_dollars = Decimal("1.00") - yes_bid_dollars
