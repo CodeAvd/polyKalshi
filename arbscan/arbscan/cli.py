@@ -14,9 +14,10 @@ from arbscan.config import Config
 from arbscan.domain.models import OrderBook, Platform
 from arbscan.engine.costs import CostCalculator
 from arbscan.engine.opportunities import OpportunityFinder
+from arbscan.engine.opportunities_mvp import MVPOpportunityFinder
 from arbscan.engine.slippage import SlippageEstimator
 from arbscan.matching import MappingLoadError, load_mapping, mapping_to_dict
-from arbscan.matching.loader_v2 import load_mapping_v2
+from arbscan.matching.loader_v2 import load_mapping_v2, get_market_pairs
 from arbscan.matching.manual_map import ManualMatcher
 from arbscan.observability.log import get_logger, setup_logging
 from arbscan.storage.db import Database
@@ -77,6 +78,36 @@ def main() -> None:
     default=5000,
     help="Max quote age in milliseconds (default: 5000)",
 )
+@click.option(
+    "--min-edge-pct",
+    type=float,
+    help="Minimum edge %% (0.05 = 5%%, overrides config)",
+)
+@click.option(
+    "--max-edge-pct",
+    type=float,
+    help="Maximum edge %% (None = no max, overrides config)",
+)
+@click.option(
+    "--target-contracts",
+    type=int,
+    help="Target contracts per leg (overrides config)",
+)
+@click.option(
+    "--max-slippage-bps",
+    type=int,
+    help="Max slippage in bps (overrides config)",
+)
+@click.option(
+    "--min-time-to-close-hours",
+    type=float,
+    help="Min hours to close (overrides config)",
+)
+@click.option(
+    "--show-all",
+    is_flag=True,
+    help="Show all opportunities (ignore edge thresholds)",
+)
 def scan(
     config: str | None,
     mapping: str | None,
@@ -86,6 +117,12 @@ def scan(
     interval: int,
     max_iterations: int | None,
     max_quote_age_ms: int,
+    min_edge_pct: float | None,
+    max_edge_pct: float | None,
+    target_contracts: int | None,
+    max_slippage_bps: int | None,
+    min_time_to_close_hours: float | None,
+    show_all: bool,
 ) -> None:
     """
     Scan for arbitrage opportunities and output results.
@@ -103,7 +140,22 @@ def scan(
     - Filters stale quotes using --max-quote-age-ms
     """
     asyncio.run(
-        _scan(config, mapping, output, no_db, loop, interval, max_iterations, max_quote_age_ms)
+        _scan(
+            config,
+            mapping,
+            output,
+            no_db,
+            loop,
+            interval,
+            max_iterations,
+            max_quote_age_ms,
+            min_edge_pct,
+            max_edge_pct,
+            target_contracts,
+            max_slippage_bps,
+            min_time_to_close_hours,
+            show_all,
+        )
     )
 
 
@@ -116,6 +168,12 @@ async def _scan(
     interval_seconds: int,
     max_iterations: int | None,
     max_quote_age_ms: int,
+    min_edge_pct_override: float | None,
+    max_edge_pct_override: float | None,
+    target_contracts_override: int | None,
+    max_slippage_bps_override: int | None,
+    min_time_to_close_hours_override: float | None,
+    show_all: bool,
 ) -> None:
     """Async implementation of scan command."""
     import time
@@ -124,6 +182,23 @@ async def _scan(
     # Load config
     config = Config(config_path)
     settings = config.settings
+
+    # Apply CLI overrides
+    if min_edge_pct_override is not None:
+        settings.min_edge_pct = min_edge_pct_override
+    if max_edge_pct_override is not None:
+        settings.max_edge_pct = max_edge_pct_override
+    if target_contracts_override is not None:
+        settings.target_contracts = target_contracts_override
+    if max_slippage_bps_override is not None:
+        settings.max_slippage_bps = max_slippage_bps_override
+    if min_time_to_close_hours_override is not None:
+        settings.min_time_to_close_minutes = int(min_time_to_close_hours_override * 60)
+    
+    # Show all mode: expand edge range dramatically
+    if show_all:
+        settings.min_edge_pct = -1.0  # Show negative edge too
+        settings.max_edge_pct = 10.0  # Show even absurd opportunities
 
     # Setup logging
     setup_logging(level=settings.log_level, json_logs=settings.json_logs)
@@ -138,13 +213,6 @@ async def _scan(
 
     # Initialize components
     cost_calculator = CostCalculator(config.get_fee_config())
-    slippage_estimator = SlippageEstimator()
-    opportunity_finder = OpportunityFinder(
-        cost_calculator=cost_calculator,
-        slippage_estimator=slippage_estimator,
-        min_edge_pct=settings.min_edge_pct,
-        default_position_size=settings.position_size,
-    )
 
     # Initialize adapters
     enabled_platforms = config.get_enabled_platforms()
@@ -174,10 +242,9 @@ async def _scan(
         all_markets.extend(markets)
         logger.info("markets_fetched", platform=adapter.platform.value, count=len(markets))
 
-    # Match markets
+    # Detect mapping version
     use_v2_loader = False
     if mapping_path:
-        # Detect if using v2 schema by checking file content
         try:
             import yaml
             from pathlib import Path
@@ -188,39 +255,47 @@ async def _scan(
                     use_v2_loader = True
         except Exception:
             pass  # Fall back to v1 loader
-        
-        # Load and validate mapping file
+    
+    # Load mapping configuration
+    if not mapping_path:
+        # Fallback to config or auto-generate for mock adapters
+        event_mapping = config.get_event_mapping()
+        if not event_mapping:
+            logger.warning("no_mapping_provided", mode="auto-generate")
+            event_mapping = {f"event_{i}": [] for i in range(5)}
+        matcher = ManualMatcher(event_mapping)
+        use_v2_loader = False
+    elif use_v2_loader:
+        # V2 loader with full integration
         try:
-            if use_v2_loader:
-                logger.info("using_v2_loader", path=mapping_path)
-                # V2 loader not yet integrated with matcher - TODO
-                # For now, fall back to v1
-                click.echo("V2 mapping detected but not yet fully integrated. Use v1 for now.", err=True)
-                return
-            else:
-                mapping_config = load_mapping(mapping_path)
-                event_mapping = mapping_to_dict(mapping_config)
-                logger.info(
-                    "mapping_file_loaded",
-                    path=mapping_path,
-                    events=len(mapping_config.mappings),
-                )
+            mapping_config_v2 = load_mapping_v2(mapping_path)
+            logger.info(
+                "mapping_v2_loaded",
+                path=mapping_path,
+                events=len(mapping_config_v2.mappings),
+            )
         except MappingLoadError as e:
             logger.error("mapping_load_failed", error=str(e))
             click.echo(f"Error loading mapping file: {e}", err=True)
             return
     else:
-        # Fallback to config or auto-generate for mock adapters
-        event_mapping = config.get_event_mapping()
-        if not event_mapping:
-            logger.warning("no_mapping_provided", mode="auto-generate")
-            # Auto-generate mapping for mock adapters
-            event_mapping = {f"event_{i}": [] for i in range(5)}
-
-    matcher = ManualMatcher(event_mapping)
+        # V1 loader (legacy)
+        try:
+            mapping_config = load_mapping(mapping_path)
+            event_mapping = mapping_to_dict(mapping_config)
+            matcher = ManualMatcher(event_mapping)
+            logger.info(
+                "mapping_file_loaded",
+                path=mapping_path,
+                events=len(mapping_config.mappings),
+            )
+        except MappingLoadError as e:
+            logger.error("mapping_load_failed", error=str(e))
+            click.echo(f"Error loading mapping file: {e}", err=True)
+            return
 
     # Main scan logic wrapped in function for loop mode
-    async def run_single_scan(iteration: int | None = None) -> list:
+    async def run_single_scan(iteration: int | None = None) -> tuple[list, dict]:
         """Run a single scan iteration."""
         iter_prefix = f"[iter {iteration}] " if iteration is not None else ""
 
@@ -230,34 +305,80 @@ async def _scan(
             markets = await adapter.get_markets()
             scan_markets.extend(markets)
 
-        market_pairs = matcher.get_cross_platform_pairs(scan_markets)
-        logger.info(f"{iter_prefix}markets_matched", pairs=len(market_pairs))
+        # Match markets based on loader version
+        if use_v2_loader:
+            # Build market lookup from adapters
+            markets_by_id = {
+                f"{m.platform.value}:{m.market_id}:{m.outcome.value}": m
+                for m in scan_markets
+            }
+            
+            # Get pairs from v2 loader
+            event_pairs = get_market_pairs(mapping_config_v2, markets_by_id)
+            
+            # Flatten pairs for opportunity finder
+            all_pairs = []
+            for event_id, pairs in event_pairs:
+                all_pairs.extend(pairs)
+            
+            market_pairs = all_pairs
+            logger.info(f"{iter_prefix}v2_markets_matched", pairs=len(market_pairs))
+        else:
+            # V1 matcher (legacy)
+            market_pairs = matcher.get_cross_platform_pairs(scan_markets)
+            logger.info(f"{iter_prefix}markets_matched", pairs=len(market_pairs))
 
-        # Fetch order books
+        # Fetch order books (with batch optimization for Polymarket)
         order_books: dict[str, OrderBook] = {}
         stale_count = 0
         now = datetime.now(UTC)
         max_age = timedelta(milliseconds=max_quote_age_ms)
 
-        for market in scan_markets:
+        # Separate Polymarket and Kalshi markets
+        pm_markets = [m for m in scan_markets if m.platform == Platform.POLYMARKET]
+        kalshi_markets = [m for m in scan_markets if m.platform == Platform.KALSHI]
+        other_markets = [
+            m for m in scan_markets 
+            if m.platform not in [Platform.POLYMARKET, Platform.KALSHI]
+        ]
+
+        # Batch fetch Polymarket books
+        pm_adapter = next((a for a in adapters if a.platform == Platform.POLYMARKET), None)
+        if pm_adapter and pm_markets:
+            pm_books = await pm_adapter.get_order_books_batch(pm_markets)
+            order_books.update(pm_books)
+
+        # Fetch Kalshi books individually (no batch API)
+        kalshi_adapter = next((a for a in adapters if a.platform == Platform.KALSHI), None)
+        if kalshi_adapter:
+            for market in kalshi_markets:
+                book = await kalshi_adapter.get_order_book(market)
+                order_books[market.market_id] = book
+
+        # Fetch other platform books individually
+        for market in other_markets:
             matching_adapter = next(
                 (a for a in adapters if a.platform == market.platform), None
             )
             if matching_adapter:
                 book = await matching_adapter.get_order_book(market)
-
-                # Check staleness
-                age = now - book.timestamp
-                if age > max_age:
-                    stale_count += 1
-                    logger.debug(
-                        "filtered_stale",
-                        market_id=market.market_id,
-                        age_ms=int(age.total_seconds() * 1000),
-                    )
-                    continue  # Skip stale quotes
-
                 order_books[market.market_id] = book
+
+        # Filter stale books
+        filtered_books = {}
+        for market_id, book in order_books.items():
+            age = now - book.timestamp
+            if age > max_age:
+                stale_count += 1
+                logger.debug(
+                    "filtered_stale",
+                    market_id=market_id,
+                    age_ms=int(age.total_seconds() * 1000),
+                )
+            else:
+                filtered_books[market_id] = book
+        
+        order_books = filtered_books
 
         logger.info(
             f"{iter_prefix}order_books_fetched",
@@ -271,20 +392,33 @@ async def _scan(
             snapshot_db.save_snapshots(list(order_books.values()), top_n_levels=5)
             logger.debug(f"{iter_prefix}snapshots_saved", count=len(order_books))
 
-        # Find opportunities
-        opportunities = opportunity_finder.scan_opportunities(market_pairs, order_books)
+        # Initialize MVP opportunity finder
+        mvp_finder = MVPOpportunityFinder(
+            cost_calculator=cost_calculator,
+            target_contracts=settings.target_contracts,
+            min_edge_pct=settings.min_edge_pct,
+            max_edge_pct=settings.max_edge_pct,
+            min_time_to_close_hours=settings.min_time_to_close_minutes / 60.0,
+        )
+
+        # Find opportunities with rejection stats
+        opportunities, rejection_stats = mvp_finder.scan_opportunities(
+            market_pairs, order_books, return_stats=True
+        )
         logger.info(f"{iter_prefix}opportunities_found", count=len(opportunities))
 
-        return opportunities
+        return opportunities, {"rejection_stats": rejection_stats}
 
     # Run scan (single or loop)
+    scan_stats = None
     if not loop_mode:
         # Single scan
-        opportunities = await run_single_scan()
+        opportunities, scan_stats = await run_single_scan()
     else:
         # Continuous loop mode
         iteration = 0
         opportunities = []
+        last_stats = None
 
         try:
             while max_iterations is None or iteration < max_iterations:
@@ -294,8 +428,9 @@ async def _scan(
                 logger.info("scan_iteration_start", iteration=iteration)
 
                 try:
-                    iter_opportunities = await run_single_scan(iteration)
+                    iter_opportunities, iter_stats = await run_single_scan(iteration)
                     opportunities.extend(iter_opportunities)  # Accumulate all opportunities
+                    last_stats = iter_stats  # Keep last stats for summary
 
                     scan_duration = time.time() - scan_start
                     logger.info(
@@ -313,7 +448,10 @@ async def _scan(
                 # Save opportunities from this iteration if any
                 if iter_opportunities and not no_db:
                     db = Database(settings.db_path)
-                    db.save_opportunities(iter_opportunities)
+                    # MVP opportunities need conversion for old DB schema
+                    # For now, skip DB save for MVP opportunities
+                    # TODO: Update database schema for MVP opportunities
+                    pass
 
                 # Sleep until next interval (unless last iteration)
                 if max_iterations is None or iteration < max_iterations:
@@ -326,6 +464,7 @@ async def _scan(
             logger.info("scan_loop_interrupted", iterations_completed=iteration)
 
         logger.info("scan_loop_complete", total_iterations=iteration)
+        scan_stats = last_stats
 
     # Output results
     if opportunities:
@@ -334,51 +473,29 @@ async def _scan(
         click.echo("=" * 80 + "\n")
 
         for i, opp in enumerate(opportunities, 1):
-            click.echo(f"Opportunity #{i}")
+            # Determine if this is a suspicious opportunity
+            edge_pct = float(opp.edge_net_pct.value)
+            if edge_pct > 0.20:
+                banner = "⚠️  SUSPICIOUS (>20% edge - needs manual review)"
+            elif edge_pct >= settings.min_edge_pct:
+                banner = "🔥 FLAGGED"
+            else:
+                banner = ""
+            
+            click.echo(f"Opportunity #{i} {banner}")
             click.echo(f"  Event: {opp.event_id}")
-            click.echo(f"  Leg A: {opp.leg_a.side} {opp.leg_a.shares} shares @ {opp.leg_a.price}")
-            click.echo(f"         on {opp.leg_a.market.platform.value} ({opp.leg_a.market.question})")
-            click.echo(f"  Leg B: {opp.leg_b.side} {opp.leg_b.shares} shares @ {opp.leg_b.price}")
-            click.echo(f"         on {opp.leg_b.market.platform.value} ({opp.leg_b.market.question})")
-            click.echo(f"  Gross edge: {opp.gross_edge}")
-            click.echo(f"  Fees: {opp.total_fees}")
-            click.echo(f"  Slippage: {opp.total_slippage}")
-            click.echo(f"  Net edge: {opp.net_edge} ({opp.net_edge_pct})")
-            click.echo(f"  Capital required: {opp.capital_required}")
+            click.echo(f"  Hedge: {opp.leg_1_outcome.value}@{opp.leg_1_venue} + {opp.leg_2_outcome.value}@{opp.leg_2_venue}")
+            click.echo(f"  Leg 1: {opp.leg_1_outcome.value} @ ${opp.leg_1_price_exec} on {opp.leg_1_venue}")
+            click.echo(f"  Leg 2: {opp.leg_2_outcome.value} @ ${opp.leg_2_price_exec} on {opp.leg_2_venue}")
+            click.echo(f"  Costs: fees=${opp.total_fees}, slippage=${opp.total_slippage}, rounding=${opp.total_rounding}")
+            click.echo(f"  Net edge: ${opp.edge_net} ({opp.edge_net_pct.value * 100:.2f}%)")
+            click.echo(f"  Liquidity: {'✓' if opp.is_fully_fillable else '⚠'} ${opp.actual_size} / ${opp.target_size}")
+            click.echo(f"  Time to close: {opp.time_to_close_hours:.1f}h")
             click.echo()
-
-        # Save to database
-        if not no_db:
-            db = Database(settings.db_path)
-            db.save_opportunities(opportunities)
-            logger.info("opportunities_saved_to_db", path=settings.db_path)
 
         # Save to JSON
         if output_path:
-            output_data = [
-                {
-                    "event_id": opp.event_id,
-                    "timestamp": opp.timestamp.isoformat(),
-                    "leg_a": {
-                        "platform": opp.leg_a.market.platform.value,
-                        "market_id": opp.leg_a.market.market_id,
-                        "side": opp.leg_a.side,
-                        "price": str(opp.leg_a.price),
-                        "shares": str(opp.leg_a.shares),
-                    },
-                    "leg_b": {
-                        "platform": opp.leg_b.market.platform.value,
-                        "market_id": opp.leg_b.market.market_id,
-                        "side": opp.leg_b.side,
-                        "price": str(opp.leg_b.price),
-                        "shares": str(opp.leg_b.shares),
-                    },
-                    "net_edge": str(opp.net_edge),
-                    "net_edge_pct": str(opp.net_edge_pct),
-                    "capital_required": str(opp.capital_required),
-                }
-                for opp in opportunities
-            ]
+            output_data = [opp.to_dict() for opp in opportunities]
 
             Path(output_path).parent.mkdir(parents=True, exist_ok=True)
             with open(output_path, "w") as f:
@@ -387,6 +504,14 @@ async def _scan(
             logger.info("opportunities_saved_to_json", path=output_path)
     else:
         click.echo("\nNo profitable opportunities found.")
+
+    # Display rejection stats summary
+    if scan_stats and "rejection_stats" in scan_stats:
+        click.echo("\n" + "=" * 80)
+        click.echo("SCAN SUMMARY")
+        click.echo("=" * 80)
+        click.echo(scan_stats["rejection_stats"].get_summary())
+        click.echo()
 
     logger.info("arbitrage_scan_completed")
 

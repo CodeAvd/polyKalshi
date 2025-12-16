@@ -2,7 +2,7 @@
 
 from decimal import Decimal, ROUND_UP, ROUND_DOWN
 
-from arbscan.domain.models import Market, Order, OrderBook
+from arbscan.domain.models import Contracts, Market, Order, OrderBook
 from arbscan.domain.money import Money
 
 
@@ -179,7 +179,10 @@ def analyze_depth(
                 break
 
         # How much of this level can we take?
-        level_notional = min(level.size.amount, remaining_notional)
+        # NOTE: level.size is now Contracts, not Money (notional)
+        # Convert to notional for legacy API compatibility
+        level_notional_available = level.size.amount * level.price.amount
+        level_notional = min(level_notional_available, remaining_notional)
         level_shares = level_notional / level.price.amount
 
         total_shares_filled += level_shares
@@ -273,11 +276,19 @@ def analyze_depth_by_contracts(
         if remaining_contracts <= 0:
             break
 
-        # Normalize price (sanity check)
-        if level.price.amount < 0 or level.price.amount > 1:
-            raise ValueError(
-                f"Price normalization violation: price={level.price.amount} must be in [0, 1]"
-            )
+        # CRITICAL ASSERTIONS (prevent false positives)
+        # Assert 1: Price must be normalized to [0, 1]
+        assert level.price.amount >= 0 and level.price.amount <= 1, \
+            f"Price normalization violation: price={level.price.amount} must be in [0, 1]"
+        
+        # Assert 2: Size must be positive (sanity check)
+        assert level.size.amount >= 0, \
+            f"Size must be non-negative, got {level.size.amount}"
+        
+        # Assert 3: Size should be reasonable (not absurdly large)
+        # Most markets have < 10M contracts per level
+        assert level.size.amount < Decimal("10000000"), \
+            f"Size suspiciously large: {level.size.amount} contracts (possible unit error)"
 
         # Check slippage constraint before taking this level
         if max_slippage_bps is not None and best_price.amount > 0:
@@ -287,8 +298,9 @@ def analyze_depth_by_contracts(
                 break
 
         # How many contracts available at this level?
-        # level.size is in notional dollars, convert to contracts
-        level_contracts = level.size.amount / level.price.amount if level.price.amount > 0 else Decimal("0")
+        # FIXED: level.size is now Contracts type (already in contracts, not notional!)
+        # No conversion needed - this was the #1 source of false positives!
+        level_contracts = level.size.amount
         contracts_from_level = min(level_contracts, remaining_contracts)
 
         # Cost for these contracts
